@@ -1,0 +1,2565 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Voyager Configurator</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:opsz,wght@9..40,400;9..40,500&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/animejs/3.2.1/anime.min.js"></script>
+<style>
+:root {
+  --bg:       #0e0e10;
+  --surface:  #17171a;
+  --surface2: #1f1f24;
+  --border:   #2a2a30;
+  --border2:  #38383f;
+  --text:     #e8e8ec;
+  --muted:    #6b6b78;
+  --accent:   #00e5a0;
+  --accent2:  #00b57d;
+  --danger:   #ff5a5a;
+  --mono:     'DM Mono', monospace;
+  --sans:     'DM Sans', sans-serif;
+  --radius:   6px;
+  --radius-lg:10px;
+}
+
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  background: radial-gradient(ellipse at 50% 35%,
+    color-mix(in srgb, var(--bg) 88%, #fff) 0%,
+    var(--bg) 50%,
+    color-mix(in srgb, var(--bg) 90%, #000) 100%);
+  color: var(--text);
+  font-family: var(--sans);
+  font-size: 14px;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+body::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 99;
+  opacity: 0.022;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.75' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='200' height='200' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-size: 200px 200px;
+}
+[data-theme="light"] body::after { opacity: 0.016; }
+
+/* ── TOPBAR ── */
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 20px;
+  height: 52px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  flex-shrink: 0;
+  box-shadow: 0 2px 16px rgba(0,0,0,0.22);
+  position: relative;
+  z-index: 3;
+}
+.brand {
+  font-family: var(--mono);
+  font-size: 15px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  color: var(--text);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.brand-dot {
+  width: 8px; height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 6px var(--accent);
+  flex-shrink: 0;
+}
+.brand-dot.disconnected { background: var(--muted); box-shadow: none; }
+.conn-area { display: flex; align-items: center; gap: 10px; }
+.conn-status { font-family: var(--mono); font-size: 11px; color: var(--muted); }
+.conn-status.connected { color: var(--accent); }
+
+button {
+  font-family: var(--sans);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  border-radius: var(--radius);
+  border: 1px solid var(--border2);
+  background: var(--surface2);
+  color: var(--text);
+  padding: 6px 14px;
+  transition: all 0.12s;
+  white-space: nowrap;
+}
+button:hover { background: var(--border); border-color: var(--border2); }
+button:active { transform: scale(0.98); }
+button.primary { background: var(--accent); color: #000; border-color: var(--accent); font-weight: 500; }
+button.primary:hover { background: var(--accent2); border-color: var(--accent2); }
+button.danger { color: var(--danger); border-color: #3d1a1a; background: #1f1010; }
+button.danger:hover { background: #2a1111; }
+button:disabled { opacity: 0.35; cursor: not-allowed; transform: none; }
+
+/* ── LAYOUT ── */
+.layout { display: flex; flex: 1; overflow: hidden; min-height: 0; }
+
+/* ── SIDEBAR ── */
+.sidebar {
+  width: 220px;
+  flex-shrink: 0;
+  border-right: 1px solid var(--border);
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  box-shadow: 2px 0 20px rgba(0,0,0,0.22);
+  position: relative;
+  z-index: 2;
+}
+.sidebar-section {
+  padding: 16px 14px 8px;
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--muted);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+.mode-btn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 14px;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  text-align: left;
+  color: var(--muted);
+  font-size: 13px;
+  cursor: pointer;
+  transition: all 0.1s;
+  border-left: 2px solid transparent;
+}
+.mode-btn:hover { background: var(--surface2); color: var(--text); border-radius: 0; }
+.mode-btn.active { color: var(--text); background: var(--surface2); border-left-color: var(--accent); }
+.mode-btn.readonly.active { border-left-color: var(--muted); }
+.mode-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+.mode-badge {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: 9px;
+  padding: 2px 6px;
+  border-radius: 3px;
+  background: var(--surface);
+  color: var(--muted);
+  border: 1px solid var(--border);
+}
+.sidebar-divider { height: 1px; background: var(--border); margin: 8px 14px; }
+.add-layer-btn {
+  margin: 8px 14px 16px;
+  width: calc(100% - 28px);
+  background: transparent;
+  border: 1px dashed var(--border2);
+  color: var(--muted);
+  font-size: 12px;
+  padding: 7px;
+}
+.add-layer-btn:hover { color: var(--text); border-color: var(--accent); background: transparent; }
+
+/* ── MAIN ── */
+.main { flex: 1; display: flex; flex-direction: column; overflow: hidden; min-width: 0; }
+
+/* ── TOOLBAR ── */
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 20px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  box-shadow: 0 2px 10px rgba(0,0,0,0.16);
+  position: relative;
+  z-index: 1;
+}
+.toolbar-title { font-family: var(--mono); font-size: 13px; font-weight: 500; flex: 1; min-width: 120px; }
+.toolbar-title input {
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid transparent;
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 13px;
+  font-weight: 500;
+  width: 100%;
+  padding: 2px 0;
+  outline: none;
+  cursor: text;
+}
+.toolbar-title input:focus { border-bottom-color: var(--accent); }
+.toolbar-title input[readonly] { cursor: default; }
+.ro-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  background: #1a1a1f;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  font-size: 12px;
+  color: var(--muted);
+}
+.ro-banner svg { flex-shrink: 0; }
+
+/* ── KB-CONTENT ── */
+.kb-content { flex: 1; display: flex; overflow: hidden; min-height: 0; }
+
+/* ── KB-AREA ── */
+.kb-area {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 20px;
+  overflow: hidden;
+  min-width: 0;
+}
+.kb-wrap {
+  background:
+    linear-gradient(var(--border2), var(--border2)) 0 0 / 14px 1px no-repeat,
+    linear-gradient(var(--border2), var(--border2)) 0 0 / 1px 14px no-repeat,
+    linear-gradient(var(--border2), var(--border2)) 100% 0 / 14px 1px no-repeat,
+    linear-gradient(var(--border2), var(--border2)) 100% 0 / 1px 14px no-repeat,
+    linear-gradient(var(--border2), var(--border2)) 0 100% / 14px 1px no-repeat,
+    linear-gradient(var(--border2), var(--border2)) 0 100% / 1px 14px no-repeat,
+    linear-gradient(var(--border2), var(--border2)) 100% 100% / 14px 1px no-repeat,
+    linear-gradient(var(--border2), var(--border2)) 100% 100% / 1px 14px no-repeat,
+    var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  padding: 16px;
+  display: inline-block;
+  flex-shrink: 0;
+  box-shadow: 0 8px 40px rgba(0,0,0,0.45), 0 2px 8px rgba(0,0,0,0.25);
+}
+.key-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 72px);
+  grid-template-rows: repeat(4, 64px);
+  gap: 6px;
+}
+.key {
+  background: linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--kc, #888780) 78%, #0a0a0a) 0%,
+    color-mix(in srgb, var(--kc, #888780) 55%, #000) 100%
+  );
+  border: none;
+  border-radius: 4px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  cursor: pointer;
+  transition: transform 0.08s ease-out, box-shadow 0.08s ease-out;
+  padding: 4px 3px;
+  position: relative;
+  overflow: hidden;
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,0.16),
+    inset 0 -1px 0 rgba(0,0,0,0.28),
+    0 0 0 1px rgba(0,0,0,0.55),
+    0 3px 0 color-mix(in srgb, var(--kc, #888780) 22%, #000),
+    0 4px 10px rgba(0,0,0,0.35);
+}
+.key::before {
+  content: '';
+  position: absolute;
+  top: 0; left: 0; right: 0;
+  height: 1px;
+  background: rgba(255,255,255,0.12);
+  border-radius: 4px 4px 0 0;
+  transition: background 0.1s;
+}
+.key:hover:not(.ro) {
+  transform: translateY(-1px);
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,0.22),
+    inset 0 -1px 0 rgba(0,0,0,0.22),
+    0 0 0 1px rgba(0,0,0,0.5),
+    0 4px 0 color-mix(in srgb, var(--kc, #888780) 22%, #000),
+    0 6px 14px rgba(0,0,0,0.4);
+}
+.key:hover:not(.ro)::before { background: rgba(255,255,255,0.22); }
+.key.pressed {
+  transform: translateY(2px) !important;
+  box-shadow:
+    inset 0 2px 4px rgba(0,0,0,0.28),
+    0 0 0 1px rgba(0,0,0,0.6),
+    0 1px 0 color-mix(in srgb, var(--kc, #888780) 22%, #000),
+    0 2px 6px rgba(0,0,0,0.28);
+}
+.key.selected {
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,0.16),
+    inset 0 -1px 0 rgba(0,0,0,0.28),
+    0 0 0 1.5px var(--accent),
+    0 3px 0 color-mix(in srgb, var(--kc, #888780) 22%, #000),
+    0 4px 10px rgba(0,0,0,0.35),
+    0 0 10px color-mix(in srgb, var(--accent) 25%, transparent);
+}
+.key.selected::before { background: var(--accent) !important; }
+.key.ro { cursor: default; }
+.key-ripple {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: rgba(255,255,255,0);
+}
+.key-note { font-family: var(--mono); font-size: 12px; font-weight: 500; color: inherit; line-height: 1; }
+.key-sub { font-family: var(--mono); font-size: 10px; color: inherit; opacity: 0.72; line-height: 1; }
+.key-label { font-size: 9px; color: inherit; opacity: 0.65; font-style: italic; line-height: 1; }
+.key.mod .key-note { font-size: 10px; opacity: 0.8; }
+
+/* ── EDITOR PANEL ── */
+.editor-panel {
+  width: 0;
+  flex-shrink: 0;
+  overflow: hidden;
+  display: flex;
+  transition: width 0.22s cubic-bezier(0.4, 0, 0.2, 1);
+}
+.editor-panel.open { width: 264px; }
+
+.ep-inner {
+  min-width: 264px;
+  width: 264px;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  overflow: hidden;
+  border-left: 1px solid var(--border);
+  background: var(--surface);
+  box-shadow: -6px 0 28px rgba(0,0,0,0.25);
+}
+
+.ep-header {
+  display: flex;
+  align-items: center;
+  padding: 0 10px 0 16px;
+  height: 40px;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+  gap: 8px;
+}
+.ep-title {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--muted);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  flex: 1;
+}
+.ep-close {
+  background: transparent;
+  border: none;
+  color: var(--muted);
+  padding: 0;
+  border-radius: var(--radius);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  width: 24px;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.ep-close:hover { color: var(--text); background: var(--surface2); transform: none; }
+.ep-close:active { transform: scale(0.9); }
+
+/* ── TABS ── */
+.ep-tabs {
+  display: flex;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+.ep-tab {
+  flex: 1;
+  padding: 9px 4px;
+  font-family: var(--mono);
+  font-size: 11px;
+  text-align: center;
+  cursor: pointer;
+  color: var(--muted);
+  border: none;
+  background: transparent;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  transition: color 0.1s, border-color 0.1s;
+}
+.ep-tab:hover { color: var(--text); background: var(--surface2); border-radius: 0; transform: none; }
+.ep-tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+
+/* ── TAB BODIES ── */
+.ep-tab-bodies { flex: 1; overflow-y: auto; overflow-x: hidden; min-height: 0; }
+.tab-body { display: none; padding: 14px 16px; flex-direction: column; gap: 14px; }
+.tab-body.active { display: flex; }
+
+.field { display: flex; flex-direction: column; gap: 5px; }
+.field label {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--muted);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.field input, .field select {
+  background: var(--surface2);
+  border: 1px solid var(--border2);
+  border-radius: var(--radius);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 13px;
+  padding: 7px 10px;
+  outline: none;
+  width: 100%;
+  transition: border 0.1s;
+}
+.field input:focus, .field select:focus { border-color: var(--accent); }
+.field input.err { border-color: var(--danger); }
+.field-hint { font-family: var(--mono); font-size: 10px; color: var(--muted); }
+.field-hint.ok { color: var(--accent); }
+.field-hint.err { color: var(--danger); }
+.field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+
+/* ── CHORD PRESETS ── */
+.chord-presets { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; }
+.chord-btn {
+  padding: 6px 4px;
+  font-family: var(--mono);
+  font-size: 11px;
+  text-align: center;
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  color: var(--muted);
+  border-radius: var(--radius);
+}
+.chord-btn:hover { color: var(--text); border-color: var(--border2); transform: none; }
+.chord-btn.active { background: #0a2a1e; border-color: var(--accent2); color: var(--accent); }
+
+/* ── INTERVAL GRID ── */
+.interval-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; }
+.iv-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 5px 2px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--surface2);
+  cursor: pointer;
+  gap: 1px;
+  transition: all 0.1s;
+  font-family: var(--mono);
+}
+.iv-name { font-size: 10px; color: var(--muted); line-height: 1; }
+.iv-num  { font-size: 8px;  color: var(--muted); line-height: 1; }
+.iv-btn:hover { border-color: var(--border2); transform: none; }
+.iv-btn:hover .iv-name, .iv-btn:hover .iv-num { color: var(--text); }
+.iv-btn.active { background: #0a2a1e; border-color: var(--accent2); }
+.iv-btn.active .iv-name { color: var(--accent); }
+.iv-btn.active .iv-num  { color: var(--accent2); }
+
+/* ── NOTES FIRED ── */
+.notes-fired-label {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--muted);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  margin-bottom: 5px;
+}
+.notes-fired {
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 8px 10px;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--accent);
+  word-break: break-word;
+  line-height: 1.6;
+  min-height: 34px;
+}
+
+/* ── COLOR TAB ── */
+.color-swatches { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; }
+.swatch {
+  width: 24px; height: 24px;
+  border-radius: 50%;
+  cursor: pointer;
+  border: 2px solid transparent;
+  flex-shrink: 0;
+  transition: transform 0.1s, border 0.1s;
+}
+.swatch:hover { transform: scale(1.15); }
+.swatch.active { border-color: var(--text); }
+.swatch-custom {
+  width: 24px; height: 24px;
+  border-radius: 50%;
+  border: 1px solid var(--border2);
+  overflow: hidden;
+  cursor: pointer;
+  flex-shrink: 0;
+  display: flex; align-items: center; justify-content: center;
+}
+.swatch-custom input[type=color] {
+  width: 34px; height: 34px;
+  border: none; padding: 0; margin: -5px 0 0 -5px;
+  cursor: pointer; background: transparent;
+}
+.color-preview {
+  height: 64px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border2);
+  display: flex;
+  align-items: flex-end;
+  padding: 7px 10px;
+  font-family: var(--mono);
+  font-size: 11px;
+  transition: background 0.15s;
+}
+
+/* ── ENCODER ROW ── */
+#encRow { width: 100%; display: flex; justify-content: center; flex-shrink: 0; }
+.enc-row {
+  display: flex;
+  gap: 16px;
+  width: 100%;
+  padding: 0 0 16px;
+}
+.enc-widget {
+  flex: 1;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 12px 16px;
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  min-width: 0;
+  box-shadow: 0 4px 18px rgba(0,0,0,0.28);
+}
+.enc-knob { flex-shrink: 0; }
+.enc-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.enc-title {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--muted);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  margin-bottom: 1px;
+}
+.enc-action { display: flex; align-items: center; gap: 8px; }
+.enc-action-lbl {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--muted);
+  width: 48px;
+  flex-shrink: 0;
+  line-height: 1;
+}
+.enc-action select {
+  flex: 1;
+  min-width: 0;
+  background: var(--surface2);
+  border: 1px solid var(--border2);
+  border-radius: var(--radius);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 11px;
+  padding: 4px 8px;
+  outline: none;
+  transition: border 0.1s;
+}
+.enc-action select:focus { border-color: var(--accent); }
+.enc-fixed { font-family: var(--mono); font-size: 11px; color: var(--muted); }
+.enc-cc { display: flex; gap: 4px; margin-top: 4px; padding-left: 56px; }
+.enc-cc input {
+  flex: 1;
+  min-width: 0;
+  background: var(--surface2);
+  border: 1px solid var(--border2);
+  border-radius: var(--radius);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 11px;
+  padding: 3px 6px;
+  outline: none;
+  transition: border 0.1s;
+}
+.enc-cc input:focus { border-color: var(--accent); }
+
+/* ── KEY CHIPS (HID combo builder) ── */
+.key-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-height: 28px;
+  padding: 4px 0;
+}
+.key-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  background: var(--surface2);
+  border: 1px solid var(--border2);
+  border-radius: 4px;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--text);
+}
+.key-chip-x {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1;
+  transition: color 0.1s;
+}
+.key-chip-x:hover { color: var(--danger); }
+.hid-na {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--muted);
+  font-style: italic;
+  padding: 8px 0;
+  text-align: center;
+}
+
+/* ── EP FOOTER ── */
+.ep-footer {
+  padding: 12px 16px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.ep-footer button { flex: 1; font-size: 12px; padding: 6px; }
+
+/* ── CONNECT OVERLAY ── */
+.overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0,0,0,0.7);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 100;
+  backdrop-filter: blur(4px);
+}
+.overlay.hidden { display: none; }
+.connect-card {
+  background: var(--surface);
+  border: 1px solid var(--border2);
+  border-radius: var(--radius-lg);
+  padding: 36px 40px;
+  max-width: 400px;
+  width: 90%;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  box-shadow: 0 20px 60px rgba(0,0,0,0.5), 0 4px 16px rgba(0,0,0,0.3);
+}
+.connect-card h1 { font-family: var(--mono); font-size: 18px; font-weight: 500; }
+.connect-card p { color: var(--muted); font-size: 13px; line-height: 1.6; }
+.connect-card .warn-note {
+  font-size: 11px; color: var(--muted);
+  background: var(--surface2); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 8px 12px;
+  width: 100%; text-align: left;
+}
+.connect-logo {
+  width: 48px; height: 48px;
+  border-radius: 12px;
+  background: var(--surface2);
+  border: 1px solid var(--border2);
+  display: flex; align-items: center; justify-content: center;
+}
+
+/* ── LOG ── */
+.log-strip {
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+  padding: 6px 16px;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--muted);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+  height: 32px;
+  overflow: hidden;
+  box-shadow: 0 -2px 14px rgba(0,0,0,0.2);
+  position: relative;
+  z-index: 1;
+}
+.log-strip span { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.log-ok { color: var(--accent); }
+.log-err { color: var(--danger); }
+
+::-webkit-scrollbar { width: 5px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 3px; }
+
+/* ── THEME TOGGLE ── */
+.theme-toggle {
+  background: transparent;
+  border: 1px solid var(--border2);
+  border-radius: var(--radius);
+  color: var(--muted);
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: color 0.1s;
+}
+.theme-toggle:hover { color: var(--text); background: var(--surface2); transform: none; }
+
+/* ── SYNC PILLS ── */
+.sync-pill {
+  display: flex; align-items: center; gap: 6px;
+  padding: 4px 12px;
+  border-radius: 20px;
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 500;
+  border: 1px solid var(--border2);
+  background: var(--surface2);
+  color: var(--muted);
+  flex-shrink: 0;
+  transition: all 0.2s;
+}
+.sync-pill.draft {
+  color: var(--muted);
+  border-color: var(--border2);
+  background: var(--surface2);
+}
+.sync-pill.dirty {
+  color: #f59e0b;
+  border-color: #d97706;
+  background: #1c1500;
+  box-shadow: 0 0 8px rgba(245,158,11,0.25);
+}
+.sync-pill.pushing {
+  color: #60a5fa;
+  border-color: #3b82f6;
+  background: #0a1220;
+  box-shadow: 0 0 8px rgba(96,165,250,0.2);
+}
+.sync-pill.synced {
+  color: var(--accent);
+  border-color: var(--accent2);
+  background: #0a2018;
+  box-shadow: 0 0 8px rgba(0,229,160,0.15);
+}
+[data-theme="light"] .sync-pill.dirty {
+  color: #b45309;
+  border-color: #d97706;
+  background: #fef3c7;
+  box-shadow: 0 0 8px rgba(180,83,9,0.15);
+}
+[data-theme="light"] .sync-pill.pushing {
+  color: #1d4ed8;
+  border-color: #3b82f6;
+  background: #eff6ff;
+  box-shadow: none;
+}
+[data-theme="light"] .sync-pill.synced {
+  color: var(--accent2);
+  border-color: var(--accent);
+  background: #ecfdf5;
+  box-shadow: none;
+}
+.sync-dot {
+  width: 6px; height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  flex-shrink: 0;
+  animation: none;
+}
+.sync-pill.dirty .sync-dot {
+  animation: pulse-dot 1.4s ease-in-out infinite;
+}
+@keyframes pulse-dot {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50%       { opacity: 0.4; transform: scale(0.7); }
+}
+
+/* ── DIRTY STATE ── */
+.mode-btn .edit-badge {
+  font-family: var(--mono);
+  font-size: 9px;
+  color: #f59e0b;
+  margin-left: 4px;
+}
+button.push-dirty {
+  background: #1c1500;
+  border-color: #d97706;
+  color: #f59e0b;
+}
+button.push-dirty:hover { background: #261d00; border-color: #f59e0b; }
+[data-theme="light"] button.push-dirty { background: #fef3c7; border-color: #d97706; color: #b45309; }
+[data-theme="light"] button.push-dirty:hover { background: #fde68a; }
+
+/* ── READ-ONLY KEY STYLE ── */
+.key.ro {
+  opacity: 0.7;
+  filter: saturate(0.6);
+  cursor: default;
+}
+.key.ro:hover { transform: none !important; }
+
+/* ── TOOLBAR SEPARATOR ── */
+.toolbar-sep {
+  width: 1px; height: 20px;
+  background: var(--border);
+  flex-shrink: 0;
+  margin: 0 2px;
+}
+
+/* ── TEMPLATE MODAL ── */
+.tmpl-overlay {
+  position: fixed; inset: 0;
+  background: rgba(0,0,0,0.65);
+  display: flex; align-items: center; justify-content: center;
+  z-index: 200; backdrop-filter: blur(3px);
+}
+.tmpl-overlay.hidden { display: none; }
+.tmpl-card {
+  background: var(--surface); border: 1px solid var(--border2);
+  border-radius: var(--radius-lg); padding: 24px 28px 20px;
+  width: 380px; max-width: 92vw;
+  display: flex; flex-direction: column; gap: 16px;
+  box-shadow: 0 20px 60px rgba(0,0,0,0.5);
+}
+.tmpl-card h2 { font-family: var(--mono); font-size: 13px; font-weight: 500; color: var(--text); }
+.tmpl-name-row { display: flex; flex-direction: column; gap: 5px; }
+.tmpl-name-row label {
+  font-family: var(--mono); font-size: 10px; color: var(--muted);
+  letter-spacing: 0.08em; text-transform: uppercase;
+}
+.tmpl-name-row input {
+  background: var(--surface2); border: 1px solid var(--border2);
+  border-radius: var(--radius); color: var(--text);
+  font-family: var(--mono); font-size: 13px; padding: 7px 10px; outline: none; width: 100%;
+}
+.tmpl-name-row input:focus { border-color: var(--accent); }
+.tmpl-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.tmpl-btn {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 4px;
+  padding: 12px 14px; background: var(--surface2); border: 1px solid var(--border);
+  border-radius: var(--radius); cursor: pointer; transition: all 0.1s; text-align: left;
+}
+.tmpl-btn:hover { border-color: var(--accent); background: var(--border); transform: none; }
+.tmpl-btn.selected { border-color: var(--accent); background: #0a2a1e; }
+.tmpl-icon { font-size: 20px; line-height: 1; }
+.tmpl-label { font-family: var(--mono); font-size: 12px; font-weight: 500; color: var(--text); }
+.tmpl-desc { font-family: var(--sans); font-size: 11px; color: var(--muted); line-height: 1.4; }
+.tmpl-footer { display: flex; gap: 8px; justify-content: flex-end; }
+.tmpl-footer button { padding: 7px 18px; }
+
+/* ── KEY CHIPS ── */
+.key-chips { display: flex; flex-wrap: wrap; gap: 4px; min-height: 28px; padding: 4px 0; }
+.key-chip {
+  display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px;
+  background: var(--surface2); border: 1px solid var(--border2); border-radius: 4px;
+  font-family: var(--mono); font-size: 11px; color: var(--text);
+}
+.key-chip-x { cursor: pointer; color: var(--muted); font-size: 13px; line-height: 1; transition: color 0.1s; }
+.key-chip-x:hover { color: var(--danger); }
+.hid-na { font-family: var(--mono); font-size: 11px; color: var(--muted); font-style: italic; padding: 8px 0; text-align: center; }
+
+/* ── LIGHT MODE ── */
+[data-theme="light"] {
+  --bg:       #EDE8DF;
+  --surface:  #F5F1EA;
+  --surface2: #E8E2D7;
+  --border:   #CCC5B7;
+  --border2:  #B8B0A2;
+  --text:     #1E1B17;
+  --muted:    #8A8070;
+  --accent:   #E85D00;
+  --accent2:  #C04A00;
+  --danger:   #CC2020;
+}
+</style>
+</head>
+<body>
+
+<div class="overlay" id="overlay">
+  <div class="connect-card">
+    <div class="connect-logo">
+      <svg width="24" height="24" fill="none" stroke="#00e5a0" stroke-width="1.5" viewBox="0 0 24 24">
+        <rect x="2" y="7" width="20" height="10" rx="2"/>
+        <path d="M6 11h.01M9 11h.01M12 11h.01M15 11h.01M18 11h.01M6 14h.01M9 14h.01M12 14h.01M15 14h.01M18 14h.01"/>
+      </svg>
+    </div>
+    <h1>Voyager</h1>
+    <p>Connect your Voyager keyboard via USB, then click Connect to start editing your custom layers.</p>
+    <div class="warn-note">⚠ Requires Chrome or Edge — WebSerial is not supported in Firefox or Safari.</div>
+    <button class="primary" id="connectBtn" style="width:100%;padding:10px;" onclick="connectSerial()">Connect keyboard</button>
+  </div>
+</div>
+
+<div class="topbar">
+  <div class="brand">
+    <div class="brand-dot disconnected" id="brandDot"></div>
+    Voyager
+  </div>
+  <div class="conn-area">
+    <button class="theme-toggle" id="themeToggle" onclick="toggleTheme()" title="Toggle theme">◑</button>
+    <span class="conn-status" id="connStatus">Not connected</span>
+    <button id="topConnBtn" onclick="connectSerial()">Connect</button>
+  </div>
+</div>
+
+<div class="layout">
+
+  <div class="sidebar">
+    <div class="sidebar-section">Layers</div>
+    <div id="customModes"></div>
+    <button class="add-layer-btn" onclick="openTmplModal()">+ Add layer</button>
+    <div class="sidebar-divider"></div>
+    <div class="sidebar-section">Built-in</div>
+    <button class="mode-btn readonly" onclick="setMode('manual',this)">
+      <span class="mode-dot" style="background:#378ADD;"></span>
+      Manual
+      <span class="mode-badge ro">RO</span>
+    </button>
+    <button class="mode-btn readonly" onclick="setMode('smart',this)">
+      <span class="mode-dot" style="background:#1D9E75;"></span>
+      Smart
+      <span class="mode-badge ro">RO</span>
+    </button>
+    <button class="mode-btn readonly" onclick="setMode('drum',this)">
+      <span class="mode-dot" style="background:#D85A30;"></span>
+      Drum
+      <span class="mode-badge ro">RO</span>
+    </button>
+  </div>
+
+  <div class="main">
+    <div class="toolbar">
+      <div class="toolbar-title">
+        <input type="text" id="layerNameInput" value="Select a layer" readonly>
+      </div>
+      <div id="toolbarActions"></div>
+    </div>
+
+    <div class="kb-content">
+
+      <div class="kb-area" id="kbArea">
+        <div id="encRow" style="display:none;">
+          <div class="enc-row">
+            <div class="enc-widget">
+              <div class="enc-knob">
+                <svg width="52" height="52" viewBox="0 0 52 52" fill="none">
+                  <circle cx="26" cy="26" r="24.5" fill="none" stroke="var(--border2)" stroke-width="1.2"
+                    stroke-dasharray="2 10.5"/>
+                  <circle cx="26" cy="26" r="22" fill="var(--surface)"/>
+                  <circle cx="26" cy="26" r="20" fill="var(--surface2)" stroke="var(--border2)" stroke-width="1.5"/>
+                  <circle cx="26" cy="26" r="16.5" fill="none" stroke="var(--border)" stroke-width="0.5" opacity="0.5"/>
+                  <circle cx="26" cy="26" r="14" fill="none" stroke="var(--accent)" stroke-width="2.5"
+                    stroke-dasharray="22 66" stroke-linecap="round" transform="rotate(-90 26 26)"/>
+                  <line x1="26" y1="8" x2="26" y2="15" stroke="var(--text)" stroke-width="1.8" stroke-linecap="round" opacity="0.65"/>
+                  <circle cx="26" cy="26" r="1.5" fill="var(--muted)"/>
+                </svg>
+              </div>
+              <div class="enc-body">
+                <div class="enc-title">Enc 1</div>
+                <div id="enc1Actions"></div>
+              </div>
+            </div>
+            <div class="enc-widget">
+              <div class="enc-knob">
+                <svg width="52" height="52" viewBox="0 0 52 52" fill="none">
+                  <circle cx="26" cy="26" r="24.5" fill="none" stroke="var(--border2)" stroke-width="1.2"
+                    stroke-dasharray="2 10.5"/>
+                  <circle cx="26" cy="26" r="22" fill="var(--surface)"/>
+                  <circle cx="26" cy="26" r="20" fill="var(--surface2)" stroke="var(--border2)" stroke-width="1.5"/>
+                  <circle cx="26" cy="26" r="16.5" fill="none" stroke="var(--border)" stroke-width="0.5" opacity="0.5"/>
+                  <circle cx="26" cy="26" r="14" fill="none" stroke="var(--accent)" stroke-width="2.5"
+                    stroke-dasharray="22 66" stroke-linecap="round" transform="rotate(-90 26 26)"/>
+                  <line x1="26" y1="8" x2="26" y2="15" stroke="var(--text)" stroke-width="1.8" stroke-linecap="round" opacity="0.65"/>
+                  <circle cx="26" cy="26" r="1.5" fill="var(--muted)"/>
+                </svg>
+              </div>
+              <div class="enc-body">
+                <div class="enc-title">Enc 2</div>
+                <div id="enc2Actions"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="kb-wrap" id="kbWrap">
+          <div class="key-grid" id="keyGrid"></div>
+        </div>
+        <div id="roBanner" class="ro-banner" style="display:none;margin-top:16px;">
+          <svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0110 0v4"/></svg>
+          Read-only — reflects current keyboard state
+        </div>
+      </div>
+
+      <div class="editor-panel" id="editorPanel">
+        <div class="ep-inner">
+          <div class="ep-header">
+            <span class="ep-title" id="epTitle">Key editor</span>
+            <button class="ep-close" onclick="closeEditor()" title="Close">&#x2715;</button>
+          </div>
+          <div class="ep-tabs">
+            <button class="ep-tab active" id="tabNote"  onclick="switchTab('note')">Note</button>
+            <button class="ep-tab"        id="tabChord" onclick="switchTab('chord')">Chord</button>
+            <button class="ep-tab"        id="tabColor" onclick="switchTab('color')">Color</button>
+          </div>
+          <div class="ep-tab-bodies">
+
+            <div class="tab-body active" id="bodyNote">
+              <div class="field">
+                <label>Type</label>
+                <select id="fType" onchange="onTypeChange(this.value)">
+                  <option value="midi">MIDI</option>
+                  <option value="hid">HID</option>
+                  <option value="consumer">Consumer</option>
+                  <option value="midi+hid">MIDI + HID</option>
+                </select>
+              </div>
+
+              <div id="midiFields">
+                <div class="field" style="margin-top:10px;">
+                  <label>Note</label>
+                  <input type="text" id="fNote" placeholder="C4, F#3, Bb2" autocomplete="off" oninput="onNoteInput(this)">
+                  <span class="field-hint" id="noteHint"></span>
+                </div>
+                <div class="field-row" style="margin-top:10px;">
+                  <div class="field">
+                    <label>Channel</label>
+                    <input type="number" id="fChannel" min="1" max="16" onchange="saveKeyField('channel', Math.max(1,Math.min(16,+this.value)))">
+                  </div>
+                  <div class="field">
+                    <label>Velocity</label>
+                    <select id="fVelocity" onchange="saveKeyField('velocity', this.value)">
+                      <option value="global">Global</option>
+                      <option value="64">64 — mp</option>
+                      <option value="80">80 — mf</option>
+                      <option value="100">100 — f</option>
+                      <option value="127">127 — fff</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+
+              <div id="hidFields" style="display:none;margin-top:10px;">
+                <div class="field">
+                  <label>Key combo</label>
+                  <div class="key-chips" id="keyChips"></div>
+                  <select id="keyAdder" onchange="addHidKey(this.value);this.value='';" style="margin-top:4px;">
+                    <option value="">+ Add key…</option>
+                  </select>
+                </div>
+              </div>
+
+              <div id="consumerFields" style="display:none;margin-top:10px;">
+                <div class="field">
+                  <label>Control</label>
+                  <select id="fConsumer" onchange="saveKeyField('code', this.value)">
+                    <option value="VOLUME_INCREMENT">Volume Up</option>
+                    <option value="VOLUME_DECREMENT">Volume Down</option>
+                    <option value="MUTE">Mute</option>
+                    <option value="PLAY_PAUSE">Play / Pause</option>
+                    <option value="SCAN_NEXT_TRACK">Next Track</option>
+                    <option value="SCAN_PREVIOUS_TRACK">Previous Track</option>
+                    <option value="FAST_FORWARD">Fast Forward</option>
+                    <option value="REWIND">Rewind</option>
+                    <option value="STOP">Stop</option>
+                    <option value="EJECT">Eject</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="field" style="margin-top:10px;">
+                <label>Label <span style="font-size:9px;color:var(--muted);text-transform:none;font-family:var(--sans);">(3 chars max)</span></label>
+                <input type="text" id="fLabel" maxlength="3" placeholder="e.g. KCK" oninput="saveKeyField('label',this.value.slice(0,3))">
+              </div>
+            </div>
+
+            <div class="tab-body" id="bodyChord">
+              <div class="field">
+                <label>Preset</label>
+                <div class="chord-presets" id="chordPresets"></div>
+              </div>
+              <div class="field">
+                <label>Intervals</label>
+                <div class="interval-grid" id="intervalGrid"></div>
+              </div>
+              <div>
+                <div class="notes-fired-label">Notes fired</div>
+                <div class="notes-fired" id="notesFired">—</div>
+              </div>
+            </div>
+
+            <div class="tab-body" id="bodyColor">
+              <div class="field">
+                <label>Preset</label>
+                <div class="color-swatches" id="swatchRow"></div>
+              </div>
+              <div class="color-preview" id="colorPreview"></div>
+            </div>
+
+          </div>
+          <div class="ep-footer">
+            <button onclick="clearKey()">Reset</button>
+            <button class="primary" id="pushBtn" onclick="pushCurrentLayer()" disabled>Push to keyboard</button>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<div class="log-strip">
+  <span id="logMsg">Ready — connect your keyboard to begin</span>
+</div>
+
+<div class="tmpl-overlay hidden" id="tmplOverlay">
+  <div class="tmpl-card">
+    <h2>New layer</h2>
+    <div class="tmpl-name-row">
+      <label>Layer name</label>
+      <input type="text" id="tmplName" placeholder="e.g. Media Controls" maxlength="24">
+    </div>
+    <div class="tmpl-grid">
+      <button class="tmpl-btn selected" data-tmpl="midi" onclick="selectTmpl(this)">
+        <span class="tmpl-icon">🎹</span>
+        <span class="tmpl-label">Default MIDI</span>
+        <span class="tmpl-desc">Chromatic layout, C2–B5</span>
+      </button>
+      <button class="tmpl-btn" data-tmpl="media" onclick="selectTmpl(this)">
+        <span class="tmpl-icon">▶</span>
+        <span class="tmpl-label">Media Controls</span>
+        <span class="tmpl-desc">Volume, playback, transport</span>
+      </button>
+      <button class="tmpl-btn" data-tmpl="hid" onclick="selectTmpl(this)">
+        <span class="tmpl-icon">⌨</span>
+        <span class="tmpl-label">HID Shortcuts</span>
+        <span class="tmpl-desc">28 blank HID keys</span>
+      </button>
+      <button class="tmpl-btn" data-tmpl="empty" onclick="selectTmpl(this)">
+        <span class="tmpl-icon">□</span>
+        <span class="tmpl-label">Empty</span>
+        <span class="tmpl-desc">All keys unassigned</span>
+      </button>
+    </div>
+    <div class="tmpl-footer">
+      <button onclick="closeTmplModal()">Cancel</button>
+      <button class="primary" onclick="confirmTmpl()">Create layer</button>
+    </div>
+  </div>
+</div>
+
+<div id="vizOverlay" style="display:none;position:fixed;inset:0;background:#000;z-index:1000;">
+  <canvas id="vizCanvas" style="width:100%;height:100%;display:block;"></canvas>
+  <button id="vizExitBtn" onclick="exitVisualizer()" style="position:absolute;top:16px;right:16px;background:#17171a;border:1px solid #2a2a30;color:#e8e8ec;font-family:'DM Mono',monospace;font-size:12px;padding:6px 14px;border-radius:6px;cursor:pointer;">Exit</button>
+</div>
+
+<script>
+// ── CONSTANTS ──
+const CHORD_PRESETS = [
+  {name:'Maj',  intervals:[4,7]},
+  {name:'Min',  intervals:[3,7]},
+  {name:'7th',  intervals:[4,7,10]},
+  {name:'Maj7', intervals:[4,7,11]},
+  {name:'Min7', intervals:[3,7,10]},
+  {name:'Sus2', intervals:[2,7]},
+  {name:'Sus4', intervals:[5,7]},
+  {name:'Add9', intervals:[4,7,14]},
+  {name:'Dim',  intervals:[3,6]},
+  {name:'Aug',  intervals:[4,8]},
+  {name:'9th',  intervals:[4,7,10,14]},
+  {name:'None', intervals:[]},
+];
+
+const INTERVALS = [
+  {name:'b2', semi:1},  {name:'2',   semi:2},  {name:'b3',  semi:3},
+  {name:'3',  semi:4},  {name:'4',   semi:5},  {name:'b5',  semi:6},
+  {name:'5',  semi:7},  {name:'b6',  semi:8},  {name:'6',   semi:9},
+  {name:'b7', semi:10}, {name:'7',   semi:11}, {name:'8va', semi:12},
+  {name:'b9', semi:13}, {name:'9',   semi:14}, {name:'#9',  semi:15},
+  {name:'11', semi:17}, {name:'#11', semi:18}, {name:'13',  semi:21},
+];
+
+const SWATCHES = ['#7B5CF0','#00D68F','#D85A30','#FF4D8D','#2288FF','#FF8C00','#FF3B3B','#9090A0'];
+
+const NOTE_MAP   = {C:0,'C#':1,D:2,'D#':3,E:4,F:5,'F#':6,G:7,'G#':8,A:9,'A#':10,B:11};
+const FLAT_MAP   = {Db:'C#',Eb:'D#',Fb:'E',Gb:'F#',Ab:'G#',Bb:'A#',Cb:'B'};
+const MIDI_NOTES = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+
+function parseNote(str) {
+  str = str.trim();
+  const m = str.match(/^([A-Ga-g])(#|b)?(-?\d)$/);
+  if (!m) return null;
+  let name = m[1].toUpperCase();
+  const acc = m[2] || '';
+  const oct = parseInt(m[3]);
+  if (acc === 'b') {
+    const flat = FLAT_MAP[name + 'b'];
+    if (flat) name = flat; else return null;
+  } else if (acc === '#') {
+    name += '#';
+  }
+  if (!(name in NOTE_MAP)) return null;
+  return name + oct;
+}
+
+function noteToMidi(name) {
+  const m = name.match(/^([A-G]#?)(-?\d)$/);
+  if (!m) return 60;
+  return (parseInt(m[2]) + 1) * 12 + (NOTE_MAP[m[1]] || 0);
+}
+
+function intervalsToNoteNames(rootNote, intervals) {
+  const rootMidi = noteToMidi(rootNote);
+  const result = [rootNote];
+  intervals.forEach(iv => {
+    const midi = rootMidi + iv;
+    const name = MIDI_NOTES[((midi % 12) + 12) % 12];
+    const oct  = Math.floor(midi / 12) - 1;
+    result.push(name + oct);
+  });
+  return result;
+}
+
+function detectPreset(intervals) {
+  const key = [...intervals].sort((a,b)=>a-b).join(',');
+  return CHORD_PRESETS.find(p => [...p.intervals].sort((a,b)=>a-b).join(',') === key) || null;
+}
+
+// ── STATE ──
+let port = null, writer = null, reader = null, readBuf = '';
+let connected = false;
+let currentMode = null;
+let customLayers = [];
+let selectedKey = null;
+let activeModeBtn = null;
+let dirtyLayers = new Set(); // indices of layers with unpushed changes
+
+function markDirty(idx) {
+  if (typeof idx !== 'number') return;
+  dirtyLayers.add(idx);
+  updateSyncPill();
+  renderSidebar();
+  updatePushBtn();
+}
+
+function markClean(idx) {
+  dirtyLayers.delete(idx);
+  updateSyncPill();
+  renderSidebar();
+  updatePushBtn();
+}
+
+function updateSyncPill() {
+  const pill  = document.getElementById('syncPill');
+  const label = document.getElementById('syncLabel');
+  if (!pill) return;
+  if (!connected) {
+    pill.className = 'sync-pill draft';
+    label.textContent = 'Local draft';
+  } else if (dirtyLayers.size > 0) {
+    pill.className = 'sync-pill dirty';
+    label.textContent = `${dirtyLayers.size} unsaved`;
+  } else {
+    pill.className = 'sync-pill synced';
+    label.textContent = 'Synced';
+  }
+}
+
+function updatePushBtn() {
+  const btn = document.querySelector('#toolbarActions button:first-child');
+  if (!btn || btn.textContent.trim() !== 'Push to keyboard') return;
+  const dirty = typeof currentMode === 'number' && dirtyLayers.has(currentMode);
+  btn.classList.toggle('push-dirty', dirty);
+}
+
+// ── SERIAL ──
+async function connectSerial() {
+  if (!navigator.serial) { log('WebSerial not supported — use Chrome or Edge', 'err'); return; }
+  try {
+    log('Waiting for port selection…');
+    port = await navigator.serial.requestPort({});
+    const info = port.getInfo();
+    log('Port selected (VID:' + (info.usbVendorId?.toString(16) ?? '?') + ' PID:' + (info.usbProductId?.toString(16) ?? '?') + ') — opening…');
+    await port.open({ baudRate: 115200 });
+    connected = true;
+    document.getElementById('overlay').classList.add('hidden');
+    document.getElementById('brandDot').classList.remove('disconnected');
+    document.getElementById('connStatus').textContent = 'Connected';
+    document.getElementById('connStatus').classList.add('connected');
+    document.getElementById('topConnBtn').textContent = 'Disconnect';
+    document.getElementById('topConnBtn').onclick = disconnectSerial;
+    document.getElementById('pushBtn').disabled = false;
+    log('Connected — syncing state…', 'ok');
+    updateSyncPill();
+    startReader();
+    await serialSend({cmd: 'ping'});
+  } catch (e) {
+    if (e.name === 'NotFoundError') {
+      log('No port selected');
+    } else if (e.name === 'InvalidStateError') {
+      log('Port already open — try disconnecting first', 'err');
+    } else {
+      log('Connection failed: ' + e.name + ' — ' + e.message, 'err');
+      console.error(e);
+    }
+  }
+}
+
+async function disconnectSerial() {
+  connected = false;
+  try { if (reader) { await reader.cancel(); reader = null; } } catch {}
+  try { if (writer) { await writer.close(); writer = null; } } catch {}
+  try { if (port)   { await port.close();   port = null;   } } catch {}
+  document.getElementById('brandDot').classList.add('disconnected');
+  document.getElementById('connStatus').textContent = 'Not connected';
+  document.getElementById('connStatus').classList.remove('connected');
+  document.getElementById('topConnBtn').textContent = 'Connect';
+  document.getElementById('topConnBtn').onclick = connectSerial;
+  document.getElementById('pushBtn').disabled = true;
+  log('Disconnected');
+  updateSyncPill();
+}
+
+async function serialSend(obj) {
+  if (!port || !connected) return;
+  try {
+    const enc = new TextEncoder();
+    const w = port.writable.getWriter();
+    await w.write(enc.encode(JSON.stringify(obj) + '\n'));
+    w.releaseLock();
+  } catch (e) {
+    log('Send error: ' + e.message, 'err');
+  }
+}
+
+async function startReader() {
+  const dec = new TextDecoder();
+  try {
+    reader = port.readable.getReader();
+    while (connected) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      readBuf += dec.decode(value);
+      let nl;
+      while ((nl = readBuf.indexOf('\n')) !== -1) {
+        const line = readBuf.slice(0, nl).trim();
+        readBuf = readBuf.slice(nl + 1);
+        if (line) handleIncoming(line);
+      }
+    }
+  } catch (e) {
+    if (connected) log('Read error: ' + e.message, 'err');
+  } finally {
+    try { reader.releaseLock(); } catch {}
+  }
+}
+
+// Buffer for streaming layer sync
+let _syncLayers = null;
+let _syncExpected = 0;
+
+function handleIncoming(line) {
+  let msg;
+  try { msg = JSON.parse(line); } catch { return; }
+
+  if (msg.type === 'state') {
+    // Header arrived — initialize buffer for the streaming layer payloads to follow
+    _syncExpected = msg.custom_layer_count ?? (msg.custom_layer_names || []).length;
+    _syncLayers = new Array(_syncExpected);
+    const names = msg.custom_layer_names || [];
+    // Seed with name-only defaults so sidebar isnt empty during streaming
+    customLayers = names.map((n, i) => mkDefaultLayer(n || `Layer ${i + 1}`));
+    renderSidebar();
+    log(`Receiving ${_syncExpected} layer(s)…`);
+    dirtyLayers.clear();
+    updateSyncPill();
+
+  } else if (msg.type === 'layer') {
+    // One layer payload — merge with default key shape
+    if (!_syncLayers) {
+      console.warn('Got layer msg but no buffer initialized');
+      return;
+    }
+    const defKey = mkDefaultLayer('_').keys[0];
+    const def    = mkDefaultLayer(msg.name || `Layer ${msg.idx + 1}`);
+    const incomingKeys = Array.isArray(msg.keys) ? msg.keys : [];
+    console.log(`Layer ${msg.idx} received — ${incomingKeys.length} keys, first key:`, incomingKeys[0]);
+    _syncLayers[msg.idx] = {
+      name: msg.name || def.name,
+      keys: incomingKeys.length ? incomingKeys.map(k => ({ ...defKey, ...k })) : def.keys,
+      enc1: msg.enc1 && Object.keys(msg.enc1).length ? msg.enc1 : def.enc1,
+      enc2: msg.enc2 && Object.keys(msg.enc2).length ? msg.enc2 : def.enc2,
+    };
+    // Commit incrementally so each layer becomes visible as it arrives — no need to wait for state_done
+    customLayers = _syncLayers.map((l, i) => l || customLayers[i] || mkDefaultLayer(`Layer ${i+1}`));
+    renderSidebar();
+
+  } else if (msg.type === 'state_done') {
+    // Final commit — all layers arrived
+    if (_syncLayers) {
+      customLayers = _syncLayers.map((l, i) => l || mkDefaultLayer(`Layer ${i+1}`));
+      _syncLayers = null;
+    }
+    dirtyLayers.clear();
+    renderSidebar();
+    if (customLayers.length > 0 && currentMode === null) selectCustomLayer(0);
+    updateSyncPill();
+    log(`Synced — ${customLayers.length} custom layer(s)`, 'ok');
+    console.log('Sync complete. customLayers:', customLayers);
+
+  } else if (msg.type === 'ack') {
+    if      (msg.cmd === 'push_layer')    { log(`Layer ${msg.idx} pushed ${msg.saved ? '& saved' : '(not saved)'}`, 'ok'); markClean(msg.idx); }
+    else if (msg.cmd === 'set_mode')      log(`Keyboard switched to mode ${msg.mode}`, 'ok');
+    else if (msg.cmd === 'delete_layer')  log(`Layer ${msg.idx} deleted`, 'ok');
+  } else if (msg.type === 'note_on') {
+    if (vizActive) spawnParticles(msg.key, msg.color);
+  } else if (msg.type === 'err') {
+    log('Keyboard: ' + msg.msg, 'err');
+  }
+}
+
+// ── LAYERS ──
+function mkDefaultLayer(name) {
+  const notes = ['C2','D2','E2','F2','G2','A2','B2',
+                 'C3','D3','E3','F3','G3','A3','B3',
+                 'C4','D4','E4','F4','G4','A4','B4',
+                 'C5','D5','E5','F5','G5','A5','B5'];
+  return {
+    name,
+    keys: Array.from({length:28}, (_,i) => ({
+      type: 'midi',
+      note: notes[i] || 'C4',
+      intervals: [],
+      channel: 1,
+      velocity: 'global',
+      keys: [],
+      code: '',
+      label: '',
+      color: SWATCHES[i % SWATCHES.length]
+    })),
+    enc1: {
+      turn:      {type:'volume',     ch:1},
+      turn_hold: {type:'cc', cc:7,   ch:1},
+    },
+    enc2: {
+      turn:      {type:'expression', ch:1},
+      turn_hold: {type:'pitch_bend', ch:1},
+      click:     {type:'mode_cycle'},
+    },
+  };
+}
+
+// ── LAYER TEMPLATES ──
+const LAYER_TEMPLATES = {
+  midi: (name) => mkDefaultLayer(name),
+
+  media: (name) => {
+    // 28 unique consumer/media controls — grouped by function
+    const MEDIA_KEYS = [
+      // Playback (row 0)
+      {code:'PLAY_PAUSE',          label:'PLY', color:'#2288FF'},
+      {code:'STOP',                label:'STP', color:'#2288FF'},
+      {code:'SCAN_NEXT_TRACK',     label:'NXT', color:'#2288FF'},
+      {code:'SCAN_PREVIOUS_TRACK', label:'PRV', color:'#2288FF'},
+      {code:'FAST_FORWARD',        label:'FFW', color:'#7B5CF0'},
+      {code:'REWIND',              label:'REW', color:'#7B5CF0'},
+      {code:'EJECT',               label:'EJT', color:'#9090A0'},
+      // Volume (row 1)
+      {code:'VOLUME_INCREMENT',    label:'VO+', color:'#00D68F'},
+      {code:'VOLUME_DECREMENT',    label:'VO-', color:'#00D68F'},
+      {code:'MUTE',                label:'MUT', color:'#FF3B3B'},
+      // these use HID type for keys not in consumer spec
+      {type:'hid', keys:['CTRL','ALT','SHIFT'], label:'MX1', color:'#FF8C00'},  // placeholder custom
+      {type:'hid', keys:['CTRL','ALT','SHIFT'], label:'MX2', color:'#FF8C00'},
+      {type:'hid', keys:['CTRL','ALT','SHIFT'], label:'MX3', color:'#FF8C00'},
+      {type:'hid', keys:['CTRL','ALT','SHIFT'], label:'MX4', color:'#FF8C00'},
+      // App launch shortcuts (row 2) — HID
+      {type:'hid', keys:['CMD','SPACE'],        label:'SPC', color:'#FF4D8D'},
+      {type:'hid', keys:['CMD','TAB'],          label:'TAB', color:'#FF4D8D'},
+      {type:'hid', keys:['CMD','W'],            label:'CLO', color:'#FF4D8D'},
+      {type:'hid', keys:['CMD','T'],            label:'TAB', color:'#FF4D8D'},
+      {type:'hid', keys:['CMD','Q'],            label:'QUT', color:'#FF4D8D'},
+      {type:'hid', keys:['CMD','H'],            label:'HID', color:'#FF4D8D'},
+      {type:'hid', keys:['CMD','M'],            label:'MIN', color:'#FF4D8D'},
+      // Screen/system (row 3)
+      {type:'hid', keys:['CMD','SHIFT','FIVE'], label:'SCR', color:'#9090A0'},
+      {type:'hid', keys:['CMD','SHIFT','3'],    label:'SS3', color:'#9090A0'},
+      {type:'hid', keys:['CMD','SHIFT','4'],    label:'SS4', color:'#9090A0'},
+      {type:'hid', keys:['CTRL','UP'],          label:'MCC', color:'#9090A0'},
+      {type:'hid', keys:['CTRL','DOWN'],        label:'MCD', color:'#9090A0'},
+      {type:'hid', keys:['CTRL','LEFT'],        label:'DSL', color:'#9090A0'},
+      {type:'hid', keys:['CTRL','RIGHT'],       label:'DSR', color:'#9090A0'},
+    ];
+    const def = mkDefaultLayer(name);
+    def.keys = MEDIA_KEYS.map(k => ({
+      type: k.type || 'consumer',
+      note: 'C4', intervals: [], channel: 1, velocity: 'global',
+      keys:  k.keys  || [],
+      code:  k.code  || '',
+      label: k.label || '',
+      color: k.color || '#9090A0',
+    }));
+    return def;
+  },
+
+  hid: (name) => {
+    // 28 pre-filled HID shortcuts — common app/OS shortcuts
+    const HID_KEYS = [
+      // Editing (row 0)
+      {keys:['CMD','Z'],           label:'UND', color:'#7B5CF0'},
+      {keys:['CMD','SHIFT','Z'],   label:'RDO', color:'#7B5CF0'},
+      {keys:['CMD','X'],           label:'CUT', color:'#7B5CF0'},
+      {keys:['CMD','C'],           label:'CPY', color:'#7B5CF0'},
+      {keys:['CMD','V'],           label:'PST', color:'#7B5CF0'},
+      {keys:['CMD','A'],           label:'ALL', color:'#7B5CF0'},
+      {keys:['CMD','F'],           label:'FND', color:'#7B5CF0'},
+      // File ops (row 1)
+      {keys:['CMD','S'],           label:'SAV', color:'#00D68F'},
+      {keys:['CMD','SHIFT','S'],   label:'SAS', color:'#00D68F'},
+      {keys:['CMD','N'],           label:'NEW', color:'#00D68F'},
+      {keys:['CMD','O'],           label:'OPN', color:'#00D68F'},
+      {keys:['CMD','W'],           label:'CLO', color:'#00D68F'},
+      {keys:['CMD','P'],           label:'PRT', color:'#00D68F'},
+      {keys:['CMD','Q'],           label:'QUT', color:'#FF3B3B'},
+      // Navigation (row 2)
+      {keys:['CMD','TAB'],         label:'SWT', color:'#2288FF'},
+      {keys:['CMD','SHIFT','TAB'], label:'SWB', color:'#2288FF'},
+      {keys:['CMD','CTRL','LEFT'], label:'SP<', color:'#2288FF'},
+      {keys:['CMD','CTRL','RIGHT'],label:'SP>', color:'#2288FF'},
+      {keys:['CTRL','UP'],         label:'MCC', color:'#2288FF'},
+      {keys:['CTRL','DOWN'],       label:'MCD', color:'#2288FF'},
+      {keys:['CMD','SPACE'],       label:'SPT', color:'#2288FF'},
+      // System / media (row 3)
+      {keys:['CMD','SHIFT','3'],   label:'SS3', color:'#FF8C00'},
+      {keys:['CMD','SHIFT','4'],   label:'SS4', color:'#FF8C00'},
+      {keys:['CMD','SHIFT','5'],   label:'SCR', color:'#FF8C00'},
+      {keys:['CMD','SHIFT','CTRL','4'], label:'SSC', color:'#FF8C00'},
+      {keys:['CMD','CTRL','Q'],    label:'LCK', color:'#FF8C00'},
+      {keys:['CMD','SHIFT','Q'],   label:'LGO', color:'#FF8C00'},
+      {keys:['CTRL','CMD','SPACE'],label:'EMJ', color:'#FF8C00'},
+    ];
+    const def = mkDefaultLayer(name);
+    def.keys = HID_KEYS.map(k => ({
+      type: 'hid',
+      note: 'C4', intervals: [], channel: 1, velocity: 'global',
+      keys:  k.keys,
+      code:  '',
+      label: k.label,
+      color: k.color,
+    }));
+    return def;
+  },
+
+  empty: (name) => {
+    const def = mkDefaultLayer(name);
+    def.keys = Array.from({length:28}, () => ({
+      type:'midi', note:'C4', intervals:[], channel:1,
+      velocity:'global', keys:[], code:'', label:'', color:'#2a2a30'
+    }));
+    return def;
+  },
+};
+
+let _tmplSelected = 'midi';
+
+function openTmplModal() {
+  _tmplSelected = 'midi';
+  document.getElementById('tmplName').value = `Layer ${customLayers.length + 1}`;
+  document.querySelectorAll('.tmpl-btn').forEach(b =>
+    b.classList.toggle('selected', b.dataset.tmpl === 'midi'));
+  document.getElementById('tmplOverlay').classList.remove('hidden');
+  setTimeout(() => document.getElementById('tmplName').focus(), 80);
+}
+
+function closeTmplModal() {
+  document.getElementById('tmplOverlay').classList.add('hidden');
+}
+
+function selectTmpl(btn) {
+  document.querySelectorAll('.tmpl-btn').forEach(b => b.classList.remove('selected'));
+  btn.classList.add('selected');
+  _tmplSelected = btn.dataset.tmpl;
+  const nameEl = document.getElementById('tmplName');
+  const autoNames = {midi:`Layer ${customLayers.length+1}`, media:'Media Controls', hid:'HID Shortcuts', empty:'Empty Layer'};
+  const currentVal = nameEl.value.trim();
+  const isAuto = /^Layer \d+$/.test(currentVal) || Object.values(autoNames).includes(currentVal);
+  if (isAuto) nameEl.value = autoNames[_tmplSelected];
+}
+
+function confirmTmpl() {
+  const name = document.getElementById('tmplName').value.trim() || `Layer ${customLayers.length + 1}`;
+  const factory = LAYER_TEMPLATES[_tmplSelected] || LAYER_TEMPLATES.midi;
+  const idx = customLayers.length;
+  customLayers.push(factory(name));
+  dirtyLayers.add(idx);  // new layer not yet on keyboard
+  renderSidebar();
+  selectCustomLayer(idx);
+  closeTmplModal();
+}
+
+function addCustomLayer() { openTmplModal(); }
+
+async function deleteLayer(idx) {
+  if (!confirm(`Delete "${customLayers[idx].name}"? This cannot be undone.`)) return;
+  customLayers.splice(idx, 1);
+  if (connected) await serialSend({cmd: 'delete_layer', idx});
+  renderSidebar();
+  currentMode = null;
+  selectedKey = null;
+  closeEditor();
+  document.getElementById('encRow').style.display = 'none';
+  renderGrid();
+}
+
+async function pushCurrentLayer() {
+  if (typeof currentMode !== 'number') { log('Select a custom layer first', 'err'); return; }
+  if (!connected) { log('Not connected', 'err'); return; }
+  const pill = document.getElementById('syncPill');
+  const label = document.getElementById('syncLabel');
+  if (pill) { pill.className = 'sync-pill pushing'; label.textContent = 'Pushing…'; }
+  const layer = customLayers[currentMode];
+  await serialSend({cmd: 'push_layer', idx: currentMode, layer: {name: layer.name, keys: layer.keys, enc1: layer.enc1, enc2: layer.enc2}});
+  log(`Pushing layer ${currentMode} to keyboard…`);
+}
+
+// ── SIDEBAR ──
+function renderSidebar() {
+  const container = document.getElementById('customModes');
+  container.innerHTML = '';
+  customLayers.forEach((layer, idx) => {
+    const btn = document.createElement('button');
+    btn.className = 'mode-btn' + (currentMode === idx ? ' active' : '');
+    const isDirty = dirtyLayers.has(idx);
+    btn.innerHTML = `<span class="mode-dot" style="background:${layer.keys[0]?.color||'#888'};"></span>
+      ${escHtml(layer.name)}
+      ${isDirty ? '<span class="edit-badge">●</span>' : ''}
+      <span class="mode-badge">${idx+1}</span>`;
+    btn.onclick = () => { activeModeBtn = btn; selectCustomLayer(idx); };
+    container.appendChild(btn);
+  });
+}
+
+function escHtml(s) {
+  return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+// ── MODE SELECTION ──
+function setMode(mode, btn) {
+  document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  activeModeBtn = btn;
+  currentMode = mode;
+  selectedKey = null;
+  closeEditor();
+  document.getElementById('encRow').style.display = 'none';
+  renderGrid();
+  const nameInput = document.getElementById('layerNameInput');
+  nameInput.value = mode === 'manual' ? 'Manual' : mode === 'smart' ? 'Smart' : 'Drum';
+  nameInput.readOnly = true;
+  document.getElementById('toolbarActions').innerHTML = `
+    <div class="ro-banner">
+      <svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0110 0v4"/></svg>
+      Read-only mode
+    </div>`;
+  if (connected) serialSend({cmd:'set_mode', mode: customLayers.length + (['manual','smart','drum'].indexOf(mode))});
+}
+
+function selectCustomLayer(idx) {
+  document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
+  const btns = document.querySelectorAll('#customModes .mode-btn');
+  if (btns[idx]) btns[idx].classList.add('active');
+  currentMode = idx;
+  selectedKey = null;
+  closeEditor();
+  renderGrid();
+  const layer = customLayers[idx];
+  const nameInput = document.getElementById('layerNameInput');
+  nameInput.value = layer.name;
+  nameInput.readOnly = false;
+  nameInput.oninput = () => {
+    customLayers[idx].name = nameInput.value;
+    markDirty(idx);
+    renderSidebar();
+    document.querySelectorAll('#customModes .mode-btn')[idx]?.classList.add('active');
+  };
+  const pushCls = dirtyLayers.has(idx) ? ' push-dirty' : '';
+  document.getElementById('toolbarActions').innerHTML = `
+    <button class="${pushCls}" onclick="pushCurrentLayer()" ${connected?'':'disabled'}>Push to keyboard</button>
+    <button id="vizBtn" onclick="enterVisualizer()">Visualizer</button>
+    <span class="toolbar-sep"></span>
+    <button class="danger" onclick="deleteLayer(${idx})">Delete</button>`;
+  renderEncoders(idx);
+}
+
+// ── GRID ──
+function keyTextColor(hex) {
+  const h = (hex || '#888888').replace('#', '');
+  const r = parseInt(h.slice(0,2), 16) || 0;
+  const g = parseInt(h.slice(2,4), 16) || 0;
+  const b = parseInt(h.slice(4,6), 16) || 0;
+  return (r*0.299 + g*0.587 + b*0.114) > 128 ? 'rgba(0,0,0,0.82)' : 'rgba(255,255,255,0.92)';
+}
+
+function dimColor(hex, f = 0.72) {
+  const h = (hex || '#888888').replace('#', '');
+  const r = Math.round((parseInt(h.slice(0,2), 16) || 0) * f);
+  const g = Math.round((parseInt(h.slice(2,4), 16) || 0) * f);
+  const b = Math.round((parseInt(h.slice(4,6), 16) || 0) * f);
+  return `rgb(${r},${g},${b})`;
+}
+
+const READONLY_DATA = {
+  manual: {
+    rows: [
+      ['C5','D5','E5','F5','G5','A5','B5'],
+      ['C4','D4','E4','F4','G4','A4','B4'],
+      ['C3','D3','E3','F3','G3','A3','B3'],
+      ['Maj','Min','7th','Add9','Sus4','Int2','Int3'],
+    ],
+    colors: ['#185FA5','#185FA5','#185FA5','#185FA5','#185FA5','#185FA5','#185FA5',
+             '#3B6D11','#3B6D11','#3B6D11','#3B6D11','#3B6D11','#3B6D11','#3B6D11',
+             '#854F0B','#854F0B','#854F0B','#854F0B','#854F0B','#854F0B','#854F0B',
+             '#7B5CF0','#7B5CF0','#7B5CF0','#7B5CF0','#7B5CF0','#7B5CF0','#7B5CF0'],
+    subs: ['','','','','','','','','','','','','','','','','','','','','','Mod','Mod','Mod','Mod','Mod','Mod','Mod'],
+  },
+  smart: {
+    rows: [
+      ['C5','D5','E5','F5','G5','A5','B5'],
+      ['C4','D4','E4','F4','G4','A4','B4'],
+      ['C Maj','D Min','E Min','F Maj','G Maj','A Min','B Dim'],
+      ['+7th','+9th','Sus4','Sus2','1Inv','2Inv','Sub'],
+    ],
+    colors: ['#185FA5','#185FA5','#185FA5','#185FA5','#185FA5','#185FA5','#185FA5',
+             '#185FA5','#185FA5','#185FA5','#185FA5','#185FA5','#185FA5','#185FA5',
+             '#0F6E56','#993C1D','#993C1D','#0F6E56','#0F6E56','#993C1D','#5F5E5A',
+             '#7B5CF0','#7B5CF0','#7B5CF0','#7B5CF0','#7B5CF0','#7B5CF0','#7B5CF0'],
+    subs: [],
+  },
+  drum: {
+    rows: [
+      ['CCH','CRS','RID','RDB','SPL','CHN','COW'],
+      ['TH1','TH2','TM1','TM2','TL1','TFL','TF2'],
+      ['SNR','SN2','RIM','CLP','HHC','HHP','HHO'],
+      ['KK1','KK2','KK3','KKS','KKM','KKL','KKX'],
+    ],
+    colors: ['#7B5CF0','#7B5CF0','#7B5CF0','#7B5CF0','#7B5CF0','#7B5CF0','#9090A0',
+             '#3B6D11','#3B6D11','#3B6D11','#3B6D11','#3B6D11','#3B6D11','#3B6D11',
+             '#854F0B','#854F0B','#854F0B','#854F0B','#185FA5','#185FA5','#185FA5',
+             '#A32D2D','#A32D2D','#A32D2D','#A32D2D','#A32D2D','#A32D2D','#A32D2D'],
+    subs: [],
+  }
+};
+
+function renderGrid() {
+  const grid = document.getElementById('keyGrid');
+  grid.innerHTML = '';
+  const isCustom = typeof currentMode === 'number';
+  document.getElementById('roBanner').style.display = isCustom ? 'none' : 'flex';
+
+  if (!isCustom && currentMode) {
+    const d = READONLY_DATA[currentMode];
+    if (!d) return;
+    d.rows.forEach((row, r) => {
+      row.forEach((note, c) => {
+        const idx = r * 7 + c;
+        const isMod = r === 3 && (currentMode === 'manual' || currentMode === 'smart');
+        const el = document.createElement('div');
+        el.className = 'key ro' + (isMod ? ' mod' : '');
+        const color = d.colors[idx] || '#888';
+        const sub   = d.subs?.[idx] || '';
+        el.style.setProperty('--kc', color);
+        el.style.color = keyTextColor(color);
+        el.innerHTML = `<div class="key-note">${escHtml(note)}</div>
+          ${sub ? `<div class="key-sub">${escHtml(sub)}</div>` : ''}`;
+        grid.appendChild(el);
+      });
+    });
+    return;
+  }
+
+  if (isCustom) {
+    const layer = customLayers[currentMode];
+    layer.keys.forEach((k, i) => {
+      const el = document.createElement('div');
+      el.className = 'key' + (i === selectedKey ? ' selected' : '');
+      el.style.setProperty('--kc', k.color);
+      el.style.color = keyTextColor(k.color);
+      const ktype = k.type || 'midi';
+      let keyInner = '';
+      if (ktype === 'hid') {
+        const combo = (k.keys || []).map(kk => {
+          const sym = {CMD:'⌘',SHIFT:'⇧',CTRL:'⌃',ALT:'⌥',SPACE:'␣',ENTER:'↵',ESCAPE:'⎋',BACKSPACE:'⌫',TAB:'⇥',UP:'↑',DOWN:'↓',LEFT:'←',RIGHT:'→'};
+          return sym[kk] || kk;
+        }).join('');
+        keyInner = `<div class="key-note" style="font-size:16px;">⌨</div><div class="key-sub">${escHtml(combo.slice(0,6)) || '—'}</div>`;
+      } else if (ktype === 'consumer') {
+        const codeLabels = {VOLUME_INCREMENT:'VOL+',VOLUME_DECREMENT:'VOL-',MUTE:'MUTE',PLAY_PAUSE:'▶⏸',SCAN_NEXT_TRACK:'⏭',SCAN_PREVIOUS_TRACK:'⏮',FAST_FORWARD:'⏩',REWIND:'⏪',STOP:'⏹',EJECT:'⏏'};
+        keyInner = `<div class="key-note" style="font-size:16px;">▶</div><div class="key-sub">${codeLabels[k.code] || k.code || '—'}</div>`;
+      } else {
+        const ivCount = k.intervals?.length || 0;
+        keyInner = `<div class="key-note">${escHtml(k.note)}</div>
+          ${ivCount > 0 ? `<div class="key-sub">+${ivCount}iv</div>` : ''}
+          ${ktype === 'midi+hid' ? `<div class="key-sub" style="font-size:9px;opacity:0.7;">+HID</div>` : ''}`;
+      }
+      if (k.label) keyInner += `<div class="key-label">${escHtml(k.label)}</div>`;
+      keyInner += `<div class="key-ripple"></div>`;
+      el.innerHTML = keyInner;
+      el.addEventListener('mousedown', () => {
+        el.classList.add('pressed');
+        if (typeof anime !== 'undefined') {
+          anime({ targets: el.querySelector('.key-ripple'),
+            backgroundColor: ['rgba(255,255,255,0.28)', 'rgba(255,255,255,0)'],
+            duration: 380, easing: 'easeOutQuad' });
+        }
+        document.addEventListener('mouseup', () => el.classList.remove('pressed'), {once: true});
+      });
+      el.onclick = () => selectKey(i);
+      grid.appendChild(el);
+    });
+    if (typeof anime !== 'undefined') {
+      anime({ targets: '#keyGrid .key',
+        opacity: [0, 1], translateY: [7, 0], scale: [0.93, 1],
+        delay: anime.stagger(16, {grid: [7, 4], from: 'last'}),
+        duration: 300, easing: 'spring(1, 85, 12, 0)' });
+    }
+    return;
+  }
+
+  for (let i = 0; i < 28; i++) {
+    const el = document.createElement('div');
+    el.className = 'key ro';
+    el.innerHTML = `<div class="key-note" style="color:var(--muted)">—</div>`;
+    grid.appendChild(el);
+  }
+}
+
+// ── KEYBOARD SCALING ──
+function scaleKeyboard() {
+  const area = document.getElementById('kbArea');
+  if (!area) return;
+  const aw = area.clientWidth  - 40;
+  const encRowEl = document.getElementById('encRow');
+  const encRowH  = encRowEl ? encRowEl.clientHeight : 0;
+  const ah = area.clientHeight - 80 - encRowH;
+  if (aw <= 0 || ah <= 0) return;
+  const COLS=7, ROWS=4, GAP=6, PAD=16;
+  const maxCellW = (aw - PAD*2 - GAP*(COLS-1)) / COLS;
+  const maxCellH = (ah - PAD*2 - GAP*(ROWS-1)) / ROWS;
+  const cellW = Math.max(36, Math.min(maxCellW, maxCellH * (72/64), 120));
+  const cellH = Math.round(cellW * (64/72));
+  const grid  = document.getElementById('keyGrid');
+  grid.style.gridTemplateColumns = `repeat(${COLS}, ${Math.floor(cellW)}px)`;
+  grid.style.gridTemplateRows    = `repeat(${ROWS}, ${cellH}px)`;
+
+  // Pin enc row to the same width as kb-wrap (grid + gaps + wrap padding + border)
+  const wrapW = COLS * Math.floor(cellW) + (COLS - 1) * GAP + PAD * 2 + 2;
+  if (encRowEl) encRowEl.style.width = wrapW + 'px';
+}
+
+new ResizeObserver(scaleKeyboard).observe(document.getElementById('kbArea'));
+
+// ── KEY EDITOR ──
+function selectKey(idx) {
+  if (typeof currentMode !== 'number') return;
+  selectedKey = idx;
+  renderGrid();
+  populateEditor(idx);
+  document.getElementById('editorPanel').classList.add('open');
+}
+
+function closeEditor() {
+  document.getElementById('editorPanel').classList.remove('open');
+  selectedKey = null;
+  renderGrid();
+}
+
+function populateEditor(idx) {
+  const k = customLayers[currentMode].keys[idx];
+  const layerName = typeof currentMode === 'number' ? customLayers[currentMode]?.name : '';
+  document.getElementById('epTitle').textContent = layerName ? `${layerName} — Key ${idx + 1}` : `Key ${idx + 1}`;
+
+  const ktype = k.type || 'midi';
+  document.getElementById('fType').value = ktype;
+  updateTypeUI(ktype);
+
+  document.getElementById('fNote').value = k.note;
+  document.getElementById('fNote').classList.remove('err');
+  document.getElementById('noteHint').textContent = '';
+  document.getElementById('noteHint').className = 'field-hint';
+  document.getElementById('fChannel').value = k.channel;
+  const vel = document.getElementById('fVelocity');
+  vel.value = k.velocity || 'global';
+  if (!vel.value) vel.value = 'global';
+  document.getElementById('fLabel').value = k.label || '';
+
+  renderKeyChips(k.keys || []);
+  const cons = document.getElementById('fConsumer');
+  if (cons) cons.value = k.code || 'VOLUME_INCREMENT';
+
+  buildChordPresets(k.intervals || []);
+  buildIntervalGrid(k.intervals || []);
+  updateNotesFired(k);
+  buildSwatches(k.color);
+}
+
+function switchTab(tab) {
+  // Don't switch to chord if it's disabled for this key type
+  if (tab === 'chord') {
+    const ktype = selectedKey !== null ? (customLayers[currentMode]?.keys[selectedKey]?.type || 'midi') : 'midi';
+    if (ktype === 'hid' || ktype === 'consumer') return;
+  }
+  ['note','chord','color'].forEach(t => {
+    const id = t.charAt(0).toUpperCase() + t.slice(1);
+    document.getElementById('tab'  + id).classList.toggle('active', t === tab);
+    document.getElementById('body' + id).classList.toggle('active', t === tab);
+  });
+}
+
+function buildChordPresets(activeIntervals) {
+  const container = document.getElementById('chordPresets');
+  container.innerHTML = '';
+  const activePreset = detectPreset(activeIntervals);
+  CHORD_PRESETS.forEach(p => {
+    const btn = document.createElement('button');
+    btn.className = 'chord-btn' + (activePreset?.name === p.name ? ' active' : '');
+    btn.textContent = p.name;
+    btn.onclick = () => {
+      const ivs = [...p.intervals];
+      saveKeyField('intervals', ivs);
+      buildChordPresets(ivs);
+      buildIntervalGrid(ivs);
+      if (selectedKey !== null) updateNotesFired(customLayers[currentMode].keys[selectedKey]);
+    };
+    container.appendChild(btn);
+  });
+}
+
+function buildIntervalGrid(activeIntervals) {
+  const container = document.getElementById('intervalGrid');
+  container.innerHTML = '';
+  INTERVALS.forEach(iv => {
+    const btn = document.createElement('button');
+    btn.className = 'iv-btn' + (activeIntervals.includes(iv.semi) ? ' active' : '');
+    btn.innerHTML = `<span class="iv-name">${iv.name}</span><span class="iv-num">${iv.semi}</span>`;
+    btn.onclick = () => {
+      if (selectedKey === null || typeof currentMode !== 'number') return;
+      const k = customLayers[currentMode].keys[selectedKey];
+      const ivs = [...(k.intervals || [])];
+      const pos = ivs.indexOf(iv.semi);
+      if (pos >= 0) ivs.splice(pos, 1); else ivs.push(iv.semi);
+      ivs.sort((a,b)=>a-b);
+      saveKeyField('intervals', ivs);
+      buildChordPresets(ivs);
+      buildIntervalGrid(ivs);
+      updateNotesFired(customLayers[currentMode].keys[selectedKey]);
+    };
+    container.appendChild(btn);
+  });
+}
+
+function updateNotesFired(k) {
+  const ivs = k.intervals || [];
+  const notes = ivs.length ? intervalsToNoteNames(k.note || 'C4', ivs) : [k.note || 'C4'];
+  document.getElementById('notesFired').textContent = notes.join('  ');
+}
+
+function buildSwatches(activeColor) {
+  const row = document.getElementById('swatchRow');
+  row.innerHTML = '';
+  SWATCHES.forEach(s => {
+    const el = document.createElement('div');
+    el.className = 'swatch' + (s.toLowerCase() === activeColor?.toLowerCase() ? ' active' : '');
+    el.style.background = s;
+    el.onclick = () => {
+      document.querySelectorAll('.swatch').forEach(sw => sw.classList.remove('active'));
+      el.classList.add('active');
+      saveKeyField('color', s);
+      updateColorPreview(s);
+    };
+    row.appendChild(el);
+  });
+  const wrap = document.createElement('div');
+  wrap.className = 'swatch-custom';
+  wrap.title = 'Custom color';
+  const inp = document.createElement('input');
+  inp.type = 'color';
+  inp.value = /^#[0-9a-f]{6}$/i.test(activeColor) ? activeColor : '#ffffff';
+  inp.oninput = () => {
+    document.querySelectorAll('.swatch').forEach(sw => sw.classList.remove('active'));
+    saveKeyField('color', inp.value);
+    updateColorPreview(inp.value);
+  };
+  wrap.appendChild(inp);
+  row.appendChild(wrap);
+  updateColorPreview(activeColor);
+}
+
+function updateColorPreview(color) {
+  const el = document.getElementById('colorPreview');
+  el.style.background = color;
+  el.textContent = color;
+  const hex = color.replace('#','');
+  const r = parseInt(hex.slice(0,2),16), g = parseInt(hex.slice(2,4),16), b = parseInt(hex.slice(4,6),16);
+  el.style.color = (r*0.299 + g*0.587 + b*0.114) > 128 ? 'rgba(0,0,0,0.55)' : 'rgba(255,255,255,0.7)';
+}
+
+function onNoteInput(el) {
+  const hint = document.getElementById('noteHint');
+  const parsed = parseNote(el.value);
+  if (parsed) {
+    el.classList.remove('err');
+    hint.textContent = '→ ' + parsed + ' (MIDI ' + noteToMidi(parsed) + ')';
+    hint.className = 'field-hint ok';
+    saveKeyField('note', parsed);
+    if (selectedKey !== null) updateNotesFired(customLayers[currentMode].keys[selectedKey]);
+  } else if (el.value.length > 1) {
+    el.classList.add('err');
+    hint.textContent = 'e.g. C4, F#3, Bb2';
+    hint.className = 'field-hint err';
+  } else {
+    el.classList.remove('err');
+    hint.textContent = '';
+    hint.className = 'field-hint';
+  }
+}
+
+function saveKeyField(field, value) {
+  if (selectedKey === null || typeof currentMode !== 'number') return;
+  customLayers[currentMode].keys[selectedKey][field] = value;
+  markDirty(currentMode);
+  renderGrid();
+  document.querySelectorAll('.key')[selectedKey]?.classList.add('selected');
+}
+
+function clearKey() {
+  if (selectedKey === null || typeof currentMode !== 'number') return;
+  customLayers[currentMode].keys[selectedKey] = {
+    type:'midi', note:'C4', intervals:[], channel:1, velocity:'global',
+    keys:[], code:'', label:'', color:'#9090A0'
+  };
+  populateEditor(selectedKey);
+  renderGrid();
+  document.querySelectorAll('.key')[selectedKey]?.classList.add('selected');
+}
+
+// ── THEME ──
+function toggleTheme() {
+  const root = document.documentElement;
+  const isLight = root.dataset.theme === 'light';
+  anime({ targets: document.body, opacity: [1, 0], duration: 140, easing: 'easeInSine',
+    complete: () => {
+      root.dataset.theme = isLight ? '' : 'light';
+      localStorage.setItem('theme', isLight ? 'dark' : 'light');
+      anime({ targets: document.body, opacity: [0, 1], duration: 220, easing: 'easeOutSine' });
+    }
+  });
+}
+
+// ── LOG ──
+function log(msg, type) {
+  const el = document.getElementById('logMsg');
+  el.textContent = msg;
+  el.className = type === 'ok' ? 'log-ok' : type === 'err' ? 'log-err' : '';
+}
+
+// ── ENCODER CONFIG ──
+const ENC_OPTS = [
+  {v:'cc',         l:'MIDI CC'},
+  {v:'pitch_bend', l:'Pitch bend'},
+  {v:'volume',     l:'Volume (CC7)'},
+  {v:'mod_wheel',  l:'Mod wheel (CC1)'},
+  {v:'expression', l:'Expression (CC11)'},
+  {v:'tempo',      l:'Tempo'},
+  {v:'none',       l:'Do nothing'},
+];
+const ENC_HAS_CH = new Set(['cc','pitch_bend','volume','mod_wheel','expression']);
+
+function renderEncoders(layerIdx) {
+  document.getElementById('encRow').style.display = '';
+  const layer = customLayers[layerIdx];
+
+  function fill(containerId, rows) {
+    const el = document.getElementById(containerId);
+    el.innerHTML = '';
+    rows.forEach(r => el.appendChild(r));
+  }
+
+  fill('enc1Actions', [
+    makeEncActionRow('Turn',  layer.enc1.turn,      ENC_OPTS,       layerIdx, 'enc1', 'turn'),
+    makeEncActionRow('Hold',  layer.enc1.turn_hold, ENC_OPTS,       layerIdx, 'enc1', 'turn_hold'),
+    makeFixedEncRow('Click', 'Mode cycle'),
+  ]);
+  fill('enc2Actions', [
+    makeEncActionRow('Turn',  layer.enc2.turn,      ENC_OPTS, layerIdx, 'enc2', 'turn'),
+    makeEncActionRow('Hold',  layer.enc2.turn_hold, ENC_OPTS, layerIdx, 'enc2', 'turn_hold'),
+    makeFixedEncRow('Click', 'Mode cycle'),
+  ]);
+  scaleKeyboard();
+}
+
+function makeFixedEncRow(label, text) {
+  const row = document.createElement('div');
+  row.className = 'enc-action';
+  row.innerHTML = `<span class="enc-action-lbl">${label}</span><span class="enc-fixed">${text}</span>`;
+  return row;
+}
+
+function makeEncActionRow(label, action, opts, layerIdx, encKey, actionKey) {
+  const wrap = document.createElement('div');
+
+  const row = document.createElement('div');
+  row.className = 'enc-action';
+
+  const lbl = document.createElement('span');
+  lbl.className = 'enc-action-lbl';
+  lbl.textContent = label;
+  row.appendChild(lbl);
+
+  const sel = document.createElement('select');
+  opts.forEach(o => {
+    const opt = new Option(o.l, o.v);
+    if ((action?.type ?? 'none') === o.v) opt.selected = true;
+    sel.appendChild(opt);
+  });
+  row.appendChild(sel);
+  wrap.appendChild(row);
+
+  const ccWrap = document.createElement('div');
+  ccWrap.className = 'enc-cc';
+
+  const ccNumIn = document.createElement('input');
+  ccNumIn.type = 'number'; ccNumIn.min = '0'; ccNumIn.max = '127';
+  ccNumIn.value = action?.cc ?? 1;
+  ccNumIn.placeholder = 'CC#';
+  ccNumIn.title = 'CC number (0–127)';
+
+  const chIn = document.createElement('input');
+  chIn.type = 'number'; chIn.min = '1'; chIn.max = '16';
+  chIn.value = action?.ch ?? 1;
+  chIn.placeholder = 'Ch';
+  chIn.title = 'Channel (1–16)';
+
+  ccWrap.appendChild(ccNumIn);
+  ccWrap.appendChild(chIn);
+  wrap.appendChild(ccWrap);
+
+  function applyVis() {
+    const t = sel.value;
+    ccWrap.style.display  = ENC_HAS_CH.has(t) ? 'flex' : 'none';
+    ccNumIn.style.display = t === 'cc' ? '' : 'none';
+  }
+  applyVis();
+
+  function commit() {
+    const t  = sel.value;
+    const cc = Math.max(0,  Math.min(127, parseInt(ccNumIn.value) || 1));
+    const ch = Math.max(1,  Math.min(16,  parseInt(chIn.value)   || 1));
+    let act;
+    if (t === 'cc')            act = {type:t, cc, ch};
+    else if (ENC_HAS_CH.has(t)) act = {type:t, ch};
+    else                        act = {type:t};
+    customLayers[layerIdx][encKey][actionKey] = act;
+  }
+
+  sel.onchange = () => { applyVis(); commit(); };
+  ccNumIn.onchange = chIn.onchange = commit;
+
+  return wrap;
+}
+
+// ── HID KEY BUILDER ──
+const HID_GROUPS = [
+  { label: 'Modifiers', keys: ['CMD','SHIFT','CTRL','ALT'] },
+  { label: 'Letters',   keys: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('') },
+  { label: 'Numbers',   keys: ['0','1','2','3','4','5','6','7','8','9'] },
+  { label: 'Function',  keys: ['F1','F2','F3','F4','F5','F6','F7','F8','F9','F10','F11','F12'] },
+  { label: 'Navigation', keys: ['UP','DOWN','LEFT','RIGHT','HOME','END','PAGE_UP','PAGE_DOWN'] },
+  { label: 'Special',   keys: ['SPACE','ENTER','TAB','ESCAPE','BACKSPACE','DELETE'] },
+];
+
+const KEY_SYMBOLS = {
+  CMD:'⌘', SHIFT:'⇧', CTRL:'⌃', ALT:'⌥', SPACE:'␣', ENTER:'↵',
+  ESCAPE:'⎋', BACKSPACE:'⌫', TAB:'⇥', UP:'↑', DOWN:'↓', LEFT:'←', RIGHT:'→',
+  DELETE:'⌦', HOME:'↖', END:'↘', PAGE_UP:'⇞', PAGE_DOWN:'⇟',
+};
+
+function buildKeyAdderSelect() {
+  const sel = document.getElementById('keyAdder');
+  if (!sel || sel.children.length > 1) return; // already built
+  HID_GROUPS.forEach(group => {
+    const og = document.createElement('optgroup');
+    og.label = group.label;
+    group.keys.forEach(k => {
+      const o = new Option(KEY_SYMBOLS[k] ? KEY_SYMBOLS[k] + ' ' + k : k, k);
+      og.appendChild(o);
+    });
+    sel.appendChild(og);
+  });
+}
+
+function onTypeChange(type) {
+  saveKeyField('type', type);
+  updateTypeUI(type);
+}
+
+function updateTypeUI(type) {
+  const hasMidi = type === 'midi' || type === 'midi+hid';
+  const hasHid  = type === 'hid'  || type === 'midi+hid';
+  const hasCons = type === 'consumer';
+  document.getElementById('midiFields').style.display     = hasMidi ? '' : 'none';
+  document.getElementById('hidFields').style.display      = hasHid  ? '' : 'none';
+  document.getElementById('consumerFields').style.display = hasCons ? '' : 'none';
+  // Chord tab
+  const chordTab = document.getElementById('tabChord');
+  const chordOk  = hasMidi;
+  chordTab.style.opacity    = chordOk ? '' : '0.4';
+  chordTab.style.cursor     = chordOk ? '' : 'not-allowed';
+  chordTab.style.pointerEvents = chordOk ? '' : 'none';
+  if (!chordOk) {
+    // If chord tab is active, switch back to note
+    if (document.getElementById('bodyChord').classList.contains('active')) {
+      switchTab('note');
+    }
+    // Show na message inside chord body
+    const body = document.getElementById('bodyChord');
+    if (!body.querySelector('.hid-na')) {
+      const na = document.createElement('div');
+      na.className = 'hid-na';
+      na.textContent = 'Chord intervals are only available for MIDI keys.';
+      body.prepend(na);
+    }
+  } else {
+    document.querySelector('#bodyChord .hid-na')?.remove();
+  }
+  if (hasHid) buildKeyAdderSelect();
+}
+
+function renderKeyChips(keys) {
+  const container = document.getElementById('keyChips');
+  if (!container) return;
+  container.innerHTML = '';
+  (keys || []).forEach(k => {
+    const chip = document.createElement('span');
+    chip.className = 'key-chip';
+    const label = document.createTextNode((KEY_SYMBOLS[k] ? KEY_SYMBOLS[k] + ' ' : '') + k);
+    const x = document.createElement('span');
+    x.className = 'key-chip-x';
+    x.textContent = '×';
+    x.onclick = () => removeHidKey(k);
+    chip.appendChild(label);
+    chip.appendChild(x);
+    container.appendChild(chip);
+  });
+}
+
+function addHidKey(key) {
+  if (!key || selectedKey === null || typeof currentMode !== 'number') return;
+  const k = customLayers[currentMode].keys[selectedKey];
+  if (!k.keys) k.keys = [];
+  if (!k.keys.includes(key)) {
+    k.keys = [...k.keys, key];
+    saveKeyField('keys', k.keys);
+    renderKeyChips(k.keys);
+  }
+}
+
+function removeHidKey(key) {
+  if (selectedKey === null || typeof currentMode !== 'number') return;
+  const k = customLayers[currentMode].keys[selectedKey];
+  k.keys = (k.keys || []).filter(kk => kk !== key);
+  saveKeyField('keys', k.keys);
+  renderKeyChips(k.keys);
+}
+
+// ── VISUALIZER ──
+let vizActive = false;
+let vizRenderer = null, vizScene = null, vizCamera = null;
+let vizAsciiScene = null, vizAsciiCam = null;
+let vizAnimId = null, vizPoints = null, vizRenderTarget = null;
+let vizLastTime = 0;
+
+const VIZ_POOL = 3000;
+const pPos   = new Float32Array(VIZ_POOL * 3);
+const pVel   = new Float32Array(VIZ_POOL * 2);
+const pAlpha = new Float32Array(VIZ_POOL);
+const pLife  = new Float32Array(VIZ_POOL);
+const pColor = new Float32Array(VIZ_POOL * 3);
+const pSize  = new Float32Array(VIZ_POOL);
+const pAlive = new Uint8Array(VIZ_POOL);
+
+function keyToScreenPos(keyIdx, canvasW, canvasH) {
+  const col = keyIdx % 7, row = Math.floor(keyIdx / 7);
+  const mx = canvasW * 0.15, my = canvasH * 0.2;
+  return {
+    x: mx + (col / 6) * (canvasW - mx * 2),
+    y: my + (row / 3) * (canvasH - my * 2)
+  };
+}
+
+function spawnParticles(keyIdx, colorHex) {
+  if (!vizActive || !vizPoints) return;
+  const canvas = document.getElementById('vizCanvas');
+  const W = canvas.width, H = canvas.height;
+  const sp = keyToScreenPos(keyIdx, W, H);
+  const wx = sp.x - W / 2, wy = H / 2 - sp.y;
+  const h = (colorHex || '#ffffff').replace('#', '');
+  const rgb = [parseInt(h.slice(0,2),16)/255, parseInt(h.slice(2,4),16)/255, parseInt(h.slice(4,6),16)/255];
+  const count = 260 + Math.floor(Math.random() * 60);
+  let spawned = 0;
+  for (let i = 0; i < VIZ_POOL && spawned < count; i++) {
+    if (pAlive[i]) continue;
+    pAlive[i] = 1;
+    pPos[i*3] = wx; pPos[i*3+1] = wy; pPos[i*3+2] = 0;
+    const angle  = Math.random() * Math.PI * 2;
+    const isBloom = Math.random() < 0.45;
+    const speed  = isBloom ? (4.0 + Math.random() * 10.0) : (3.0 + Math.random() * 13.0);
+    pVel[i*2]   = Math.cos(angle) * speed;
+    pVel[i*2+1] = Math.sin(angle) * speed;
+    pAlpha[i]   = 1.0;
+    pLife[i]    = isBloom ? (3.0 + Math.random() * 2.5) : (0.6 + Math.random() * 1.0);
+    pColor[i*3] = rgb[0]; pColor[i*3+1] = rgb[1]; pColor[i*3+2] = rgb[2];
+    pSize[i]    = isBloom ? (80 + Math.random() * 120) : (5 + Math.random() * 14);
+    spawned++;
+  }
+}
+
+function buildFontAtlas() {
+  const chars = '@#S%?*+;:,. ';
+  const cw = 10, ch = 10;
+  const fc = document.createElement('canvas');
+  fc.width = chars.length * cw; fc.height = ch;
+  const ctx = fc.getContext('2d');
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, fc.width, fc.height);
+  ctx.fillStyle = '#fff'; ctx.font = `bold ${ch}px monospace`; ctx.textBaseline = 'top';
+  for (let i = 0; i < chars.length; i++) ctx.fillText(chars[i], i * cw, 0);
+  const t = new THREE.CanvasTexture(fc);
+  t.minFilter = THREE.NearestFilter; t.magFilter = THREE.NearestFilter;
+  return { tex: t, count: chars.length };
+}
+
+function enterVisualizer() {
+  if (typeof THREE === 'undefined') { log('Three.js not loaded', 'err'); return; }
+  const overlay = document.getElementById('vizOverlay');
+  overlay.style.display = 'block';
+  vizActive = true;
+  pAlive.fill(0);
+
+  const canvas = document.getElementById('vizCanvas');
+  canvas.width  = overlay.clientWidth;
+  canvas.height = overlay.clientHeight;
+  const W = canvas.width, H = canvas.height;
+
+  vizRenderer = new THREE.WebGLRenderer({ canvas, antialias: false });
+  vizRenderer.setSize(W, H, false);
+  vizRenderer.setPixelRatio(1);
+
+  vizScene  = new THREE.Scene();
+  vizCamera = new THREE.OrthographicCamera(-W/2, W/2, H/2, -H/2, 0.1, 100);
+  vizCamera.position.z = 10;
+
+  vizRenderTarget = new THREE.WebGLRenderTarget(W, H, {
+    minFilter: THREE.LinearFilter,
+    magFilter: THREE.LinearFilter,
+    format:    THREE.RGBAFormat,
+  });
+
+  const geo       = new THREE.BufferGeometry();
+  const positions = new Float32Array(VIZ_POOL * 3);
+  const aColors   = new Float32Array(VIZ_POOL * 3);
+  const aSizes    = new Float32Array(VIZ_POOL);
+  const aAlphas   = new Float32Array(VIZ_POOL);
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('aColor',   new THREE.BufferAttribute(aColors,   3));
+  geo.setAttribute('aSize',    new THREE.BufferAttribute(aSizes,    1));
+  geo.setAttribute('aAlpha',   new THREE.BufferAttribute(aAlphas,   1));
+
+  vizPoints = new THREE.Points(geo, new THREE.ShaderMaterial({
+    vertexShader: `
+      attribute vec3  aColor;
+      attribute float aSize;
+      attribute float aAlpha;
+      varying vec3  vColor;
+      varying float vAlpha;
+      void main() {
+        vColor = aColor; vAlpha = aAlpha;
+        gl_PointSize = aSize;
+        gl_Position  = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }`,
+    fragmentShader: `
+      varying vec3  vColor;
+      varying float vAlpha;
+      void main() {
+        vec2 d = gl_PointCoord - 0.5;
+        if (length(d) > 0.5) discard;
+        gl_FragColor = vec4(vColor, vAlpha * (1.0 - length(d) * 1.8));
+      }`,
+    transparent: true,
+    depthWrite:  false,
+    blending:    THREE.AdditiveBlending,
+  }));
+  vizPoints.frustumCulled = false;
+  vizScene.add(vizPoints);
+
+  const font = buildFontAtlas();
+  vizAsciiScene = new THREE.Scene();
+  vizAsciiCam   = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+
+  vizAsciiScene.add(new THREE.Mesh(
+    new THREE.PlaneGeometry(2, 2),
+    new THREE.ShaderMaterial({
+      uniforms: {
+        tScene:    { value: vizRenderTarget.texture },
+        tFont:     { value: font.tex },
+        res:       { value: new THREE.Vector2(W, H) },
+        cellSize:  { value: 10.0 },
+        charCount: { value: font.count },
+      },
+      vertexShader: `
+        varying vec2 vUv;
+        void main() { vUv = uv; gl_Position = vec4(position, 1.0); }`,
+      fragmentShader: `
+        varying vec2 vUv;
+        uniform sampler2D tScene;
+        uniform sampler2D tFont;
+        uniform vec2      res;
+        uniform float     cellSize;
+        uniform float     charCount;
+        void main() {
+          vec2  fc      = vUv * res;
+          vec2  cell    = floor(fc / cellSize);
+          vec2  ctr     = (cell * cellSize + cellSize * 0.5) / res;
+          vec4  sc      = texture2D(tScene, ctr);
+          float lum     = clamp(dot(sc.rgb, vec3(0.299, 0.587, 0.114)), 0.0, 1.0);
+          float ci      = floor((1.0 - lum) * (charCount - 0.001));
+          vec2  sub     = fract(fc / cellSize);
+          float ink     = texture2D(tFont, vec2((ci + sub.x) / charCount, 1.0 - sub.y)).r;
+          gl_FragColor  = vec4(sc.rgb * ink, 1.0);
+        }`,
+    })
+  ));
+
+  vizLastTime = performance.now();
+  (function tick(now) {
+    vizAnimId = requestAnimationFrame(tick);
+    const dt = Math.min((now - vizLastTime) / 1000, 0.05);
+    vizLastTime = now;
+
+    const posA = vizPoints.geometry.attributes.position;
+    const colA = vizPoints.geometry.attributes.aColor;
+    const sizA = vizPoints.geometry.attributes.aSize;
+    const alpA = vizPoints.geometry.attributes.aAlpha;
+    for (let i = 0; i < VIZ_POOL; i++) {
+      if (!pAlive[i]) { alpA.array[i] = 0; continue; }
+      pAlpha[i] -= dt / pLife[i];
+      if (pAlpha[i] <= 0) { pAlive[i] = 0; alpA.array[i] = 0; continue; }
+      const damp = pSize[i] > 50 ? 0.9985 : 0.93;
+      pVel[i*2]   *= damp;
+      pVel[i*2+1] *= damp;
+      pVel[i*2+1] -= (pSize[i] > 50 ? 0.008 : 0.08) * dt * 60;
+      pPos[i*3]   += pVel[i*2]   * dt * 60;
+      pPos[i*3+1] += pVel[i*2+1] * dt * 60;
+      posA.array[i*3]   = pPos[i*3];
+      posA.array[i*3+1] = pPos[i*3+1];
+      posA.array[i*3+2] = 0;
+      colA.array[i*3]   = pColor[i*3];
+      colA.array[i*3+1] = pColor[i*3+1];
+      colA.array[i*3+2] = pColor[i*3+2];
+      sizA.array[i] = pSize[i] * pAlpha[i];
+      alpA.array[i] = pAlpha[i];
+    }
+    posA.needsUpdate = colA.needsUpdate = sizA.needsUpdate = alpA.needsUpdate = true;
+
+    vizRenderer.setRenderTarget(vizRenderTarget);
+    vizRenderer.setClearColor(0x000000, 1);
+    vizRenderer.clear();
+    vizRenderer.render(vizScene, vizCamera);
+
+    vizRenderer.setRenderTarget(null);
+    vizRenderer.setClearColor(0x000000, 1);
+    vizRenderer.clear();
+    vizRenderer.render(vizAsciiScene, vizAsciiCam);
+  })(performance.now());
+}
+
+function exitVisualizer() {
+  vizActive = false;
+  document.getElementById('vizOverlay').style.display = 'none';
+  if (vizAnimId)       { cancelAnimationFrame(vizAnimId); vizAnimId = null; }
+  if (vizRenderTarget) { vizRenderTarget.dispose();       vizRenderTarget = null; }
+  if (vizRenderer)     { vizRenderer.dispose();           vizRenderer = null; }
+  vizScene = vizCamera = vizAsciiScene = vizAsciiCam = vizPoints = null;
+  pAlive.fill(0);
+}
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && vizActive) exitVisualizer();
+  if (e.key === 'Escape' && !document.getElementById('tmplOverlay').classList.contains('hidden')) closeTmplModal();
+  if (e.key === 'Enter'  && !document.getElementById('tmplOverlay').classList.contains('hidden') && document.activeElement.id !== 'tmplName') confirmTmpl();
+});
+document.getElementById('tmplOverlay').addEventListener('click', e => {
+  if (e.target === document.getElementById('tmplOverlay')) closeTmplModal();
+});
+document.getElementById('tmplName').addEventListener('keydown', e => {
+  if (e.key === 'Enter') confirmTmpl();
+});
+
+// ── INIT ──
+if (localStorage.getItem('theme') === 'light') document.documentElement.dataset.theme = 'light';
+renderGrid();
+scaleKeyboard();
+
+if (!navigator.serial) {
+  document.getElementById('connectBtn').disabled = true;
+  document.querySelector('.connect-card p').textContent = 'WebSerial is not available in this browser. Please open this page in Chrome or Edge.';
+  document.querySelector('.warn-note').textContent = '✗ WebSerial not supported in this browser.';
+}
+</script>
+</body>
+</html>

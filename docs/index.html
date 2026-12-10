@@ -754,6 +754,19 @@ button:disabled { opacity: 0.35; cursor: not-allowed; transform: none; }
 .theme-toggle:hover { color: var(--text); background: var(--surface2); transform: none; }
 
 /* ── SYNC PILLS ── */
+.push-dirty { border-color: var(--accent) !important; color: var(--accent) !important; box-shadow: 0 0 0 1px var(--accent) inset; }
+.storage-banner {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  margin: 10px 20px 0; padding: 8px 12px;
+  border: 1px solid #b8860b; border-radius: var(--radius);
+  background: color-mix(in srgb, #b8860b 14%, transparent);
+  font-size: 12px; color: var(--text);
+}
+.storage-banner button { margin-left: auto; }
+.storage-link { background: none; border: none; color: var(--muted); font-size: 11px; text-decoration: underline; cursor: pointer; padding: 0 4px; }
+.storage-link:hover { color: var(--text); background: none; }
+.on-device { font-size: 9px; color: var(--accent); margin-left: 4px; }
+.field-hint.warn { color: #e0a030; }
 .sync-pill {
   display: flex; align-items: center; gap: 6px;
   padding: 4px 12px;
@@ -946,6 +959,8 @@ button.push-dirty:hover { background: #261d00; border-color: #f59e0b; }
   </div>
   <div class="conn-area">
     <button class="theme-toggle" id="themeToggle" onclick="toggleTheme()" title="Toggle theme">◑</button>
+    <span class="sync-pill draft" id="syncPill"><span id="syncLabel">Local draft</span></span>
+    <button class="storage-link" id="storageLink" style="display:none;" onclick="onStorageLinkClick()"></button>
     <span class="conn-status" id="connStatus">Not connected</span>
     <button id="topConnBtn" onclick="connectSerial()">Connect</button>
   </div>
@@ -982,6 +997,11 @@ button.push-dirty:hover { background: #261d00; border-color: #f59e0b; }
         <input type="text" id="layerNameInput" value="Select a layer" readonly>
       </div>
       <div id="toolbarActions"></div>
+    </div>
+
+    <div class="storage-banner" id="storageBanner" style="display:none;">
+      <span>⚠ The keyboard is in <b>edit mode</b> (USB drive visible), so it can't save layers. Pushed changes work until you unplug it, then they're lost.</span>
+      <button class="primary" onclick="setStorage(true)">Enable saving</button>
     </div>
 
     <div class="kb-content">
@@ -1280,6 +1300,9 @@ let customLayers = [];
 let selectedKey = null;
 let activeModeBtn = null;
 let dirtyLayers = new Set(); // indices of layers with unpushed changes
+let deviceLayerCount = 0;     // how many custom layers the keyboard actually has
+let deviceState = {mode: null, macro: false, root: 'C', scale: 'Ionian', octave: 0, drum_map: 'GM', storage_writable: null};
+let syncTimer = null;
 
 function markDirty(idx) {
   if (typeof idx !== 'number') return;
@@ -1324,7 +1347,9 @@ async function connectSerial() {
   if (!navigator.serial) { log('WebSerial not supported — use Chrome or Edge', 'err'); return; }
   try {
     log('Waiting for port selection…');
-    port = await navigator.serial.requestPort({});
+    // Adafruit boards use USB vendor ID 0x239A. The board exposes TWO serial ports —
+    // the console (REPL) and the data port. Only the data port speaks this protocol.
+    port = await navigator.serial.requestPort({filters: [{usbVendorId: 0x239A}]});
     const info = port.getInfo();
     log('Port selected (VID:' + (info.usbVendorId?.toString(16) ?? '?') + ' PID:' + (info.usbProductId?.toString(16) ?? '?') + ') — opening…');
     await port.open({ baudRate: 115200 });
@@ -1340,6 +1365,12 @@ async function connectSerial() {
     updateSyncPill();
     startReader();
     await serialSend({cmd: 'ping'});
+    clearTimeout(syncTimer);
+    syncTimer = setTimeout(() => {
+      if (connected && deviceState.storage_writable === null) {
+        log('No reply from this port. You may have picked the console port: disconnect and choose the OTHER "Pog Keyboard" port.', 'err');
+      }
+    }, 2500);
   } catch (e) {
     if (e.name === 'NotFoundError') {
       log('No port selected');
@@ -1354,6 +1385,10 @@ async function connectSerial() {
 
 async function disconnectSerial() {
   connected = false;
+  clearTimeout(syncTimer);
+  deviceState.storage_writable = null;
+  deviceState.mode = null;
+  sendQueue = Promise.resolve();
   try { if (reader) { await reader.cancel(); reader = null; } } catch {}
   try { if (writer) { await writer.close(); writer = null; } } catch {}
   try { if (port)   { await port.close();   port = null;   } } catch {}
@@ -1365,18 +1400,32 @@ async function disconnectSerial() {
   document.getElementById('pushBtn').disabled = true;
   log('Disconnected');
   updateSyncPill();
+  updateStorageUI();
+  renderSidebar();
 }
 
-async function serialSend(obj) {
-  if (!port || !connected) return;
-  try {
-    const enc = new TextEncoder();
+if (navigator.serial) {
+  navigator.serial.addEventListener('disconnect', e => {
+    if (port && e.target === port) {
+      disconnectSerial();
+      log('Keyboard unplugged or rebooted. Click Connect to reconnect.', 'err');
+    }
+  });
+}
+
+// All writes go through one queue so overlapping sends never fight over the writer lock
+let sendQueue = Promise.resolve();
+function serialSend(obj) {
+  if (!port || !connected) return Promise.resolve();
+  const data = new TextEncoder().encode(JSON.stringify(obj) + '\n');
+  sendQueue = sendQueue.then(async () => {
+    if (!port || !connected || !port.writable) return;
     const w = port.writable.getWriter();
-    await w.write(enc.encode(JSON.stringify(obj) + '\n'));
-    w.releaseLock();
-  } catch (e) {
-    log('Send error: ' + e.message, 'err');
-  }
+    try { await w.write(data); }
+    catch (e) { log('Send error: ' + e.message, 'err'); }
+    finally { w.releaseLock(); }
+  });
+  return sendQueue;
 }
 
 async function startReader() {
@@ -1411,7 +1460,10 @@ function handleIncoming(line) {
 
   if (msg.type === 'state') {
     // Header arrived — initialize buffer for the streaming layer payloads to follow
+    clearTimeout(syncTimer);
     _syncExpected = msg.custom_layer_count ?? (msg.custom_layer_names || []).length;
+    deviceLayerCount = _syncExpected;
+    applyDeviceState(msg);
     _syncLayers = new Array(_syncExpected);
     const names = msg.custom_layer_names || [];
     // Seed with name-only defaults so sidebar isnt empty during streaming
@@ -1455,14 +1507,70 @@ function handleIncoming(line) {
     console.log('Sync complete. customLayers:', customLayers);
 
   } else if (msg.type === 'ack') {
-    if      (msg.cmd === 'push_layer')    { log(`Layer ${msg.idx} pushed ${msg.saved ? '& saved' : '(not saved)'}`, 'ok'); markClean(msg.idx); }
-    else if (msg.cmd === 'set_mode')      log(`Keyboard switched to mode ${msg.mode}`, 'ok');
-    else if (msg.cmd === 'delete_layer')  log(`Layer ${msg.idx} deleted`, 'ok');
+    if ('storage_writable' in msg) { deviceState.storage_writable = msg.storage_writable; updateStorageUI(); }
+    if (msg.cmd === 'push_layer') {
+      deviceLayerCount = Math.max(deviceLayerCount, msg.idx + 1);
+      if (msg.saved) {
+        log(`Layer ${msg.idx + 1} pushed & saved`, 'ok');
+        markClean(msg.idx);
+      } else {
+        log(`Layer ${msg.idx + 1} is live on the keyboard but NOT saved — it will be lost when unplugged. Click "Enable saving".`, 'err');
+        updateSyncPill();
+      }
+    } else if (msg.cmd === 'set_mode') {
+      deviceState.mode = msg.mode; renderSidebar();
+    } else if (msg.cmd === 'delete_layer') {
+      log(msg.saved === false ? `Layer deleted for now, but the file couldn't be removed (edit mode) — it will come back after a reboot.` : `Layer deleted`, msg.saved === false ? 'err' : 'ok');
+    } else if (msg.cmd === 'set_storage') {
+      log(msg.writable ? 'Saving enabled — keyboard is rebooting (USB drive will disappear). Reconnect in a few seconds.'
+                       : 'Edit mode — keyboard is rebooting with the USB drive visible. Reconnect in a few seconds.', 'ok');
+    }
+  } else if (msg.type === 'mode') {
+    applyDeviceState(msg);
+    renderSidebar();
+    if (typeof currentMode === 'string') renderGrid();
   } else if (msg.type === 'note_on') {
     if (vizActive) spawnParticles(msg.key, msg.color);
   } else if (msg.type === 'err') {
     log('Keyboard: ' + msg.msg, 'err');
   }
+}
+
+function applyDeviceState(msg) {
+  ['mode','macro','root','scale','octave','drum_map','storage_writable'].forEach(k => {
+    if (k in msg) deviceState[k] = msg[k];
+  });
+  if ('custom_layer_count' in msg) deviceLayerCount = msg.custom_layer_count;
+  updateStorageUI();
+}
+
+function updateStorageUI() {
+  const banner = document.getElementById('storageBanner');
+  const link   = document.getElementById('storageLink');
+  const w = deviceState.storage_writable;
+  if (banner) banner.style.display = (connected && w === false) ? 'flex' : 'none';
+  if (link) {
+    link.style.display = (connected && w === true) ? '' : 'none';
+    link.textContent = 'Show USB drive';
+    link.title = 'Reboot the keyboard with its USB drive visible so you can edit code.py (layers can\'t be saved in that mode)';
+  }
+}
+
+function onStorageLinkClick() {
+  if (!confirm('Reboot the keyboard into edit mode? Its USB drive will show up so you can edit code.py, but layer changes won\'t be saved until you switch back.')) return;
+  setStorage(false);
+}
+
+async function setStorage(writable) {
+  if (!connected) { log('Not connected', 'err'); return; }
+  if (writable && !confirm('Enable saving? The keyboard reboots and its CIRCUITPY drive disappears from your computer (your Mac may warn that it was not ejected — that\'s fine). To get the drive back later, use "Show USB drive", or hold the LEFT knob while plugging in.')) return;
+  await serialSend({cmd: 'set_storage', writable});
+}
+
+// Firmware mode index for a built-in mode, based on what's actually on the keyboard
+function deviceModeIndex(mode) {
+  if (typeof mode === 'number') return mode;
+  return deviceLayerCount + ['manual','smart','drum'].indexOf(mode);
 }
 
 // ── LAYERS ──
@@ -1487,6 +1595,7 @@ function mkDefaultLayer(name) {
     enc1: {
       turn:      {type:'volume',     ch:1},
       turn_hold: {type:'cc', cc:7,   ch:1},
+      click:     {type:'none'},
     },
     enc2: {
       turn:      {type:'expression', ch:1},
@@ -1516,10 +1625,10 @@ const LAYER_TEMPLATES = {
       {code:'VOLUME_DECREMENT',    label:'VO-', color:'#00D68F'},
       {code:'MUTE',                label:'MUT', color:'#FF3B3B'},
       // these use HID type for keys not in consumer spec
-      {type:'hid', keys:['CTRL','ALT','SHIFT'], label:'MX1', color:'#FF8C00'},  // placeholder custom
-      {type:'hid', keys:['CTRL','ALT','SHIFT'], label:'MX2', color:'#FF8C00'},
-      {type:'hid', keys:['CTRL','ALT','SHIFT'], label:'MX3', color:'#FF8C00'},
-      {type:'hid', keys:['CTRL','ALT','SHIFT'], label:'MX4', color:'#FF8C00'},
+      {type:'hid', keys:['F13'], label:'MX1', color:'#FF8C00'},  // free key — bind it in any app
+      {type:'hid', keys:['F14'], label:'MX2', color:'#FF8C00'},  // free key — bind it in any app
+      {type:'hid', keys:['F15'], label:'MX3', color:'#FF8C00'},  // free key — bind it in any app
+      {type:'hid', keys:['F16'], label:'MX4', color:'#FF8C00'},  // free key — bind it in any app
       // App launch shortcuts (row 2) — HID
       {type:'hid', keys:['CMD','SPACE'],        label:'SPC', color:'#FF4D8D'},
       {type:'hid', keys:['CMD','TAB'],          label:'TAB', color:'#FF4D8D'},
@@ -1529,7 +1638,7 @@ const LAYER_TEMPLATES = {
       {type:'hid', keys:['CMD','H'],            label:'HID', color:'#FF4D8D'},
       {type:'hid', keys:['CMD','M'],            label:'MIN', color:'#FF4D8D'},
       // Screen/system (row 3)
-      {type:'hid', keys:['CMD','SHIFT','FIVE'], label:'SCR', color:'#9090A0'},
+      {type:'hid', keys:['CMD','SHIFT','5'],    label:'SCR', color:'#9090A0'},
       {type:'hid', keys:['CMD','SHIFT','3'],    label:'SS3', color:'#9090A0'},
       {type:'hid', keys:['CMD','SHIFT','4'],    label:'SS4', color:'#9090A0'},
       {type:'hid', keys:['CTRL','UP'],          label:'MCC', color:'#9090A0'},
@@ -1649,7 +1758,13 @@ function addCustomLayer() { openTmplModal(); }
 async function deleteLayer(idx) {
   if (!confirm(`Delete "${customLayers[idx].name}"? This cannot be undone.`)) return;
   customLayers.splice(idx, 1);
-  if (connected) await serialSend({cmd: 'delete_layer', idx});
+  // shift unsaved markers down so they stay on the right layers
+  dirtyLayers = new Set([...dirtyLayers].filter(i => i !== idx).map(i => i > idx ? i - 1 : i));
+  if (idx < deviceLayerCount) {
+    if (connected) { await serialSend({cmd: 'delete_layer', idx}); deviceLayerCount--; }
+    else log('Deleted here only — it is still on the keyboard and will come back when you connect.', 'err');
+  }
+  updateSyncPill();
   renderSidebar();
   currentMode = null;
   selectedKey = null;
@@ -1664,9 +1779,27 @@ async function pushCurrentLayer() {
   const pill = document.getElementById('syncPill');
   const label = document.getElementById('syncLabel');
   if (pill) { pill.className = 'sync-pill pushing'; label.textContent = 'Pushing…'; }
-  const layer = customLayers[currentMode];
-  await serialSend({cmd: 'push_layer', idx: currentMode, layer: {name: layer.name, keys: layer.keys, enc1: layer.enc1, enc2: layer.enc2}});
-  log(`Pushing layer ${currentMode} to keyboard…`);
+  // The keyboard only accepts layers in order, so any new layers before this one go first
+  const start = Math.min(currentMode, deviceLayerCount);
+  for (let i = start; i <= currentMode; i++) {
+    if (i === currentMode || i >= deviceLayerCount) await pushLayer(i);
+  }
+  log(`Pushing layer ${currentMode + 1} to keyboard…`);
+}
+
+async function pushLayer(idx) {
+  const layer = customLayers[idx];
+  await serialSend({cmd: 'push_layer', idx, layer: {name: layer.name, keys: layer.keys, enc1: layer.enc1, enc2: layer.enc2}});
+}
+
+async function pushAllLayers() {
+  if (!connected) { log('Not connected', 'err'); return; }
+  const todo = [...dirtyLayers].sort((a, b) => a - b);
+  if (!todo.length) { log('Nothing to push — everything is in sync', 'ok'); return; }
+  for (let i = Math.min(todo[0], deviceLayerCount); i <= todo[todo.length - 1]; i++) {
+    if (dirtyLayers.has(i) || i >= deviceLayerCount) await pushLayer(i);
+  }
+  log(`Pushing ${todo.length} layer(s)…`);
 }
 
 // ── SIDEBAR ──
@@ -1679,15 +1812,28 @@ function renderSidebar() {
     const isDirty = dirtyLayers.has(idx);
     btn.innerHTML = `<span class="mode-dot" style="background:${layer.keys[0]?.color||'#888'};"></span>
       ${escHtml(layer.name)}
-      ${isDirty ? '<span class="edit-badge">●</span>' : ''}
+      ${isDirty ? '<span class="edit-badge" title="Unpushed changes">●</span>' : ''}
+      ${connected && deviceState.mode === idx && !deviceState.macro ? '<span class="on-device" title="Active on keyboard">◀ on</span>' : ''}
       <span class="mode-badge">${idx+1}</span>`;
     btn.onclick = () => { activeModeBtn = btn; selectCustomLayer(idx); };
     container.appendChild(btn);
   });
+  markBuiltinOnDevice();
+}
+
+function markBuiltinOnDevice() {
+  document.querySelectorAll('.mode-btn.readonly').forEach((b, i) => {
+    b.querySelector('.on-device')?.remove();
+    if (connected && !deviceState.macro && deviceState.mode === deviceLayerCount + i) {
+      const s = document.createElement('span');
+      s.className = 'on-device'; s.title = 'Active on keyboard'; s.textContent = '◀ on';
+      b.insertBefore(s, b.querySelector('.mode-badge'));
+    }
+  });
 }
 
 function escHtml(s) {
-  return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
 }
 
 // ── MODE SELECTION ──
@@ -1699,7 +1845,7 @@ function setMode(mode, btn) {
   selectedKey = null;
   closeEditor();
   document.getElementById('encRow').style.display = 'none';
-  renderGrid();
+  renderGrid(true);
   const nameInput = document.getElementById('layerNameInput');
   nameInput.value = mode === 'manual' ? 'Manual' : mode === 'smart' ? 'Smart' : 'Drum';
   nameInput.readOnly = true;
@@ -1708,7 +1854,7 @@ function setMode(mode, btn) {
       <svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0110 0v4"/></svg>
       Read-only mode
     </div>`;
-  if (connected) serialSend({cmd:'set_mode', mode: customLayers.length + (['manual','smart','drum'].indexOf(mode))});
+  if (connected) serialSend({cmd:'set_mode', mode: deviceModeIndex(mode)});
 }
 
 function selectCustomLayer(idx) {
@@ -1718,7 +1864,7 @@ function selectCustomLayer(idx) {
   currentMode = idx;
   selectedKey = null;
   closeEditor();
-  renderGrid();
+  renderGrid(true);
   const layer = customLayers[idx];
   const nameInput = document.getElementById('layerNameInput');
   nameInput.value = layer.name;
@@ -1730,8 +1876,11 @@ function selectCustomLayer(idx) {
     document.querySelectorAll('#customModes .mode-btn')[idx]?.classList.add('active');
   };
   const pushCls = dirtyLayers.has(idx) ? ' push-dirty' : '';
+  // Switch the keyboard to this layer too (if it exists there yet), same as built-in modes
+  if (connected && idx < deviceLayerCount && deviceState.mode !== idx) serialSend({cmd:'set_mode', mode: idx});
   document.getElementById('toolbarActions').innerHTML = `
     <button class="${pushCls}" onclick="pushCurrentLayer()" ${connected?'':'disabled'}>Push to keyboard</button>
+    <button onclick="pushAllLayers()" ${connected?'':'disabled'} title="Push every layer with unpushed changes">Push all</button>
     <button id="vizBtn" onclick="enterVisualizer()">Visualizer</button>
     <span class="toolbar-sep"></span>
     <button class="danger" onclick="deleteLayer(${idx})">Delete</button>`;
@@ -1771,8 +1920,8 @@ const READONLY_DATA = {
   },
   smart: {
     rows: [
-      ['C5','D5','E5','F5','G5','A5','B5'],
       ['C4','D4','E4','F4','G4','A4','B4'],
+      ['C3','D3','E3','F3','G3','A3','B3'],
       ['C Maj','D Min','E Min','F Maj','G Maj','A Min','B Dim'],
       ['+7th','+9th','Sus4','Sus2','1Inv','2Inv','Sub'],
     ],
@@ -1785,9 +1934,9 @@ const READONLY_DATA = {
   drum: {
     rows: [
       ['CCH','CRS','RID','RDB','SPL','CHN','COW'],
-      ['TH1','TH2','TM1','TM2','TL1','TFL','TF2'],
+      ['TH1','TH2','TM1','TM2','TL1','TFL','RD2'],
       ['SNR','SN2','RIM','CLP','HHC','HHP','HHO'],
-      ['KK1','KK2','KK3','KKS','KKM','KKL','KKX'],
+      ['KK1','KK2','TMB','SHK','CLV','HBG','LBG'],
     ],
     colors: ['#7B5CF0','#7B5CF0','#7B5CF0','#7B5CF0','#7B5CF0','#7B5CF0','#9090A0',
              '#3B6D11','#3B6D11','#3B6D11','#3B6D11','#3B6D11','#3B6D11','#3B6D11',
@@ -1797,14 +1946,50 @@ const READONLY_DATA = {
   }
 };
 
-function renderGrid() {
+// Mirrors the firmware's note maths so read-only views show what the keys really play
+const SCALES = {
+  Ionian:[0,2,4,5,7,9,11], Dorian:[0,2,3,5,7,9,10], Phrygian:[0,1,3,5,7,8,10],
+  Lydian:[0,2,4,6,7,9,11], Mixolydian:[0,2,4,5,7,9,10], Aeolian:[0,2,3,5,7,8,10], Locrian:[0,1,3,5,6,8,10],
+};
+const DRUM_LABELS = {
+  'GM':      ['CCH','CRS','RID','RDB','SPL','CHN','COW','TH1','TH2','TM1','TM2','TL1','TFL','RD2','SNR','SN2','RIM','CLP','HHC','HHP','HHO','KK1','KK2','TMB','SHK','CLV','HBG','LBG'],
+  'GGD-MM':  ['CCH','CR2','RD1','RDB','SPL','CHN','COW','TH1','TH2','TM1','TM2','TL1','TFL','TF2','SNR','SN2','RIM','CLP','HHC','HHP','HHO','KK1','KK2','KKB','KKS','KKM','KKL','KKX'],
+  'GGD-INV': ['CCH','CR2','RD1','RDB','SPL','CHN','STK','TH1','TH2','TM1','TM2','TL1','TFL','TF2','SNR','SN2','RIM','SNA','HHC','HHP','HHO','KK1','KK2','KKB','KKS','KKM','KKL','KKX'],
+};
+function midiName(n) { return n < 0 || n > 127 ? '—' : MIDI_NOTES[n % 12] + (Math.floor(n / 12) - 1); }
+function readonlyData(mode) {
+  const base = READONLY_DATA[mode];
+  if (!base) return null;
+  const d = {...base, rows: base.rows.map(r => [...r])};
+  const root = NOTE_MAP[deviceState.root] ?? 0;
+  const sc   = SCALES[deviceState.scale] || SCALES.Ionian;
+  const oct  = deviceState.octave || 0;
+  const diat = (deg, sh = 0) => 48 + oct*12 + Math.floor(deg/7)*12 + sh*12 + root + sc[deg % 7];
+  if (mode === 'manual') {
+    for (let r = 0; r < 3; r++) for (let c = 0; c < 7; c++)
+      d.rows[r][c] = midiName(48 + (2 - r)*12 + oct*12 + root + sc[c]);
+  } else if (mode === 'smart') {
+    for (let c = 0; c < 7; c++) {
+      d.rows[0][c] = midiName(diat(c, 1));
+      d.rows[1][c] = midiName(diat(c));
+      const bn = diat(c), m = diat(c + 2) - bn === 3, dim = m && diat(c + 4) - bn === 6;
+      d.rows[2][c] = MIDI_NOTES[bn % 12] + (dim ? ' Dim' : m ? ' Min' : ' Maj');
+    }
+  } else if (mode === 'drum') {
+    const labels = DRUM_LABELS[deviceState.drum_map] || DRUM_LABELS.GM;
+    d.rows = [0,1,2,3].map(r => labels.slice(r*7, r*7 + 7));
+  }
+  return d;
+}
+
+function renderGrid(animate = false) {
   const grid = document.getElementById('keyGrid');
   grid.innerHTML = '';
   const isCustom = typeof currentMode === 'number';
   document.getElementById('roBanner').style.display = isCustom ? 'none' : 'flex';
 
   if (!isCustom && currentMode) {
-    const d = READONLY_DATA[currentMode];
+    const d = readonlyData(currentMode);
     if (!d) return;
     d.rows.forEach((row, r) => {
       row.forEach((note, c) => {
@@ -1863,7 +2048,7 @@ function renderGrid() {
       el.onclick = () => selectKey(i);
       grid.appendChild(el);
     });
-    if (typeof anime !== 'undefined') {
+    if (animate && typeof anime !== 'undefined') {
       anime({ targets: '#keyGrid .key',
         opacity: [0, 1], translateY: [7, 0], scale: [0.93, 1],
         delay: anime.stagger(16, {grid: [7, 4], from: 'last'}),
@@ -2006,8 +2191,13 @@ function buildIntervalGrid(activeIntervals) {
 
 function updateNotesFired(k) {
   const ivs = k.intervals || [];
+  const root = noteToMidi(k.note || 'C4');
+  const all  = [root, ...ivs.map(i => root + i)];
+  const out  = all.filter(n => n < 0 || n > 127);
   const notes = ivs.length ? intervalsToNoteNames(k.note || 'C4', ivs) : [k.note || 'C4'];
-  document.getElementById('notesFired').textContent = notes.join('  ');
+  const el = document.getElementById('notesFired');
+  el.textContent = notes.join('  ') + (out.length ? `   ⚠ ${out.length} note(s) outside MIDI range (C-1–G9) will be skipped` : '');
+  el.style.color = out.length ? '#e0a030' : '';
 }
 
 function buildSwatches(activeColor) {
@@ -2093,6 +2283,11 @@ function clearKey() {
 function toggleTheme() {
   const root = document.documentElement;
   const isLight = root.dataset.theme === 'light';
+  if (typeof anime === 'undefined') {
+    root.dataset.theme = isLight ? '' : 'light';
+    localStorage.setItem('theme', isLight ? 'dark' : 'light');
+    return;
+  }
   anime({ targets: document.body, opacity: [1, 0], duration: 140, easing: 'easeInSine',
     complete: () => {
       root.dataset.theme = isLight ? '' : 'light';
@@ -2116,10 +2311,19 @@ const ENC_OPTS = [
   {v:'volume',     l:'Volume (CC7)'},
   {v:'mod_wheel',  l:'Mod wheel (CC1)'},
   {v:'expression', l:'Expression (CC11)'},
-  {v:'tempo',      l:'Tempo'},
+  {v:'tempo',      l:'Tempo (CC51)'},
+  {v:'sys_volume', l:'System volume'},
   {v:'none',       l:'Do nothing'},
 ];
-const ENC_HAS_CH = new Set(['cc','pitch_bend','volume','mod_wheel','expression']);
+const CLICK_OPTS = [
+  {v:'mode_cycle', l:'Next mode'},
+  {v:'play_pause', l:'Play / pause'},
+  {v:'mute',       l:'Mute'},
+  {v:'next_track', l:'Next track'},
+  {v:'prev_track', l:'Previous track'},
+  {v:'none',       l:'Do nothing'},
+];
+const ENC_HAS_CH = new Set(['cc','pitch_bend','volume','mod_wheel','expression','tempo']);
 
 function renderEncoders(layerIdx) {
   document.getElementById('encRow').style.display = '';
@@ -2134,12 +2338,14 @@ function renderEncoders(layerIdx) {
   fill('enc1Actions', [
     makeEncActionRow('Turn',  layer.enc1.turn,      ENC_OPTS,       layerIdx, 'enc1', 'turn'),
     makeEncActionRow('Hold',  layer.enc1.turn_hold, ENC_OPTS,       layerIdx, 'enc1', 'turn_hold'),
-    makeFixedEncRow('Click', 'Mode cycle'),
+    makeEncActionRow('Click', layer.enc1.click || {type:'none'}, CLICK_OPTS, layerIdx, 'enc1', 'click'),
+    makeFixedEncRow('Long', 'Macro (2 s)'),
   ]);
   fill('enc2Actions', [
     makeEncActionRow('Turn',  layer.enc2.turn,      ENC_OPTS, layerIdx, 'enc2', 'turn'),
     makeEncActionRow('Hold',  layer.enc2.turn_hold, ENC_OPTS, layerIdx, 'enc2', 'turn_hold'),
-    makeFixedEncRow('Click', 'Mode cycle'),
+    makeEncActionRow('Click', layer.enc2.click || {type:'mode_cycle'}, CLICK_OPTS, layerIdx, 'enc2', 'click'),
+    makeFixedEncRow('Long', 'Macro (2 s)'),
   ]);
   scaleKeyboard();
 }
@@ -2206,6 +2412,7 @@ function makeEncActionRow(label, action, opts, layerIdx, encKey, actionKey) {
     else if (ENC_HAS_CH.has(t)) act = {type:t, ch};
     else                        act = {type:t};
     customLayers[layerIdx][encKey][actionKey] = act;
+    markDirty(layerIdx);
   }
 
   sel.onchange = () => { applyVis(); commit(); };
@@ -2219,7 +2426,8 @@ const HID_GROUPS = [
   { label: 'Modifiers', keys: ['CMD','SHIFT','CTRL','ALT'] },
   { label: 'Letters',   keys: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('') },
   { label: 'Numbers',   keys: ['0','1','2','3','4','5','6','7','8','9'] },
-  { label: 'Function',  keys: ['F1','F2','F3','F4','F5','F6','F7','F8','F9','F10','F11','F12'] },
+  { label: 'Function',  keys: ['F1','F2','F3','F4','F5','F6','F7','F8','F9','F10','F11','F12','F13','F14','F15','F16','F17','F18','F19'] },
+  { label: 'Symbols',   keys: ['MINUS','EQUALS','LEFT_BRACKET','RIGHT_BRACKET','BACKSLASH','SEMICOLON','QUOTE','GRAVE_ACCENT','COMMA','PERIOD','FORWARD_SLASH'] },
   { label: 'Navigation', keys: ['UP','DOWN','LEFT','RIGHT','HOME','END','PAGE_UP','PAGE_DOWN'] },
   { label: 'Special',   keys: ['SPACE','ENTER','TAB','ESCAPE','BACKSPACE','DELETE'] },
 ];
@@ -2228,6 +2436,8 @@ const KEY_SYMBOLS = {
   CMD:'⌘', SHIFT:'⇧', CTRL:'⌃', ALT:'⌥', SPACE:'␣', ENTER:'↵',
   ESCAPE:'⎋', BACKSPACE:'⌫', TAB:'⇥', UP:'↑', DOWN:'↓', LEFT:'←', RIGHT:'→',
   DELETE:'⌦', HOME:'↖', END:'↘', PAGE_UP:'⇞', PAGE_DOWN:'⇟',
+  MINUS:'-', EQUALS:'=', LEFT_BRACKET:'[', RIGHT_BRACKET:']', BACKSLASH:'\\', SEMICOLON:';',
+  QUOTE:"'", GRAVE_ACCENT:'`', COMMA:',', PERIOD:'.', FORWARD_SLASH:'/',
 };
 
 function buildKeyAdderSelect() {
