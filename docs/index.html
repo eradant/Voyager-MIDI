@@ -754,6 +754,19 @@ button:disabled { opacity: 0.35; cursor: not-allowed; transform: none; }
 .theme-toggle:hover { color: var(--text); background: var(--surface2); transform: none; }
 
 /* ── SYNC PILLS ── */
+.fb-badge { position:absolute; top:4px; right:5px; width:6px; height:6px; border-radius:50%; border:1px solid currentColor; opacity:.8; }
+.check-row { display:flex; align-items:center; gap:8px; font-size:12px; color:var(--text); cursor:pointer; }
+.check-row input { width:auto; }
+.enc-rel { display:inline-flex; align-items:center; gap:4px; font-size:10px; color:var(--muted); white-space:nowrap; cursor:pointer; }
+.enc-rel input { width:auto; margin:0; }
+.guide-card { max-width:560px; max-height:80vh; overflow:auto; display:block; }
+.guide-card > h2 { margin:0 0 6px; }
+.guide-card .tmpl-footer { margin-top:16px; }
+.guide-card ol { padding-left:18px; margin:8px 0; }
+.guide-card li { margin:7px 0; font-size:13px; line-height:1.5; color:var(--text); }
+.guide-card h3 { font-size:13px; margin:14px 0 4px; color:var(--accent); font-weight:600; }
+.guide-card code, .guide-card kbd { font-family:var(--mono); font-size:11px; background:var(--surface2); border:1px solid var(--border); border-radius:3px; padding:0 4px; }
+.guide-card p { font-size:12px; color:var(--muted); line-height:1.5; }
 .zone-bar { display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin:0 0 10px; font-size:12px; }
 .zone-bar .zb-title { font-family:var(--mono); font-size:10px; color:var(--muted); text-transform:uppercase; letter-spacing:.06em; margin-right:2px; }
 .zone-chip { display:inline-flex; align-items:center; gap:6px; padding:3px 6px 3px 4px; border:1px solid var(--border); border-radius:999px; background:var(--surface); cursor:pointer; user-select:none; }
@@ -976,6 +989,7 @@ button.push-dirty:hover { background: #261d00; border-color: #f59e0b; }
   <div class="conn-area">
     <button class="theme-toggle" id="themeToggle" onclick="toggleTheme()" title="Toggle theme">◑</button>
     <span class="sync-pill draft" id="syncPill"><span id="syncLabel">Local draft</span></span>
+    <button class="storage-link" onclick="openGuide()">Logic setup</button>
     <button class="storage-link" id="storageLink" style="display:none;" onclick="onStorageLinkClick()"></button>
     <span class="conn-status" id="connStatus">Not connected</span>
     <button id="topConnBtn" onclick="connectSerial()">Connect</button>
@@ -1096,6 +1110,7 @@ button.push-dirty:hover { background: #261d00; border-color: #f59e0b; }
                   <option value="hid">HID</option>
                   <option value="consumer">Consumer</option>
                   <option value="midi+hid">MIDI + HID</option>
+                  <option value="cc">CC button (Logic)</option>
                 </select>
               </div>
 
@@ -1131,6 +1146,32 @@ button.push-dirty:hover { background: #261d00; border-color: #f59e0b; }
                     <option value="">+ Add key…</option>
                   </select>
                 </div>
+              </div>
+
+              <div id="ccFields" style="display:none;margin-top:10px;">
+                <div class="field-row">
+                  <div class="field">
+                    <label>CC number</label>
+                    <input type="number" id="fCcNum" min="0" max="127" onchange="saveKeyField('cc', Math.max(0,Math.min(127,parseInt(this.value)||0)))">
+                  </div>
+                  <div class="field">
+                    <label>Channel</label>
+                    <input type="number" id="fCcCh" min="1" max="16" onchange="saveKeyField('channel', Math.max(1,Math.min(16,parseInt(this.value)||1)))">
+                  </div>
+                </div>
+                <div class="field" style="margin-top:10px;">
+                  <label>Behaviour</label>
+                  <select id="fCcMode" onchange="saveKeyField('mode', this.value)">
+                    <option value="toggle">Toggle: sends on press only (for Logic on/off buttons)</option>
+                    <option value="momentary">Momentary: sends on press and release</option>
+                  </select>
+                </div>
+              </div>
+
+              <div id="fbField" class="field" style="display:none;margin-top:10px;">
+                <label class="check-row" title="The key stays dim until Logic says this control is on (e.g. track muted), then lights in full colour. Logic sends the state back on the same message the key sends.">
+                  <input type="checkbox" id="fFb" onchange="saveKeyField('fb', this.checked)"> LED follows Logic (on = bright, off = dim)
+                </label>
               </div>
 
               <div id="consumerFields" style="display:none;margin-top:10px;">
@@ -1204,6 +1245,34 @@ button.push-dirty:hover { background: #261d00; border-color: #f59e0b; }
   <span id="logMsg">Ready — connect your keyboard to begin</span>
 </div>
 
+<div class="tmpl-overlay hidden" id="guideOverlay" onclick="if(event.target===this)closeGuide()">
+  <div class="tmpl-card guide-card">
+    <h2>Using Voyager with Logic Pro</h2>
+    <p>Logic sends feedback to a controller on the same channel and message the controller uses, so a key lights up when what it controls is on.</p>
+    <h3>1 · Buttons that light up (mute, solo, record arm…)</h3>
+    <ol>
+      <li>Make a layer from the <b>Logic Mixer</b> template, or set keys to <b>CC button (Logic)</b> and tick <b>LED follows Logic</b>. Push it to the keyboard.</li>
+      <li>In Logic, click the control you want (e.g. track 1's Mute button), then choose <b>Logic Pro › Control Surfaces › Learn Assignment</b> (<kbd>⌘L</kbd>).</li>
+      <li>Press the key on Voyager. Press <kbd>⌘L</kbd> again to finish. Repeat for each key.</li>
+      <li>Logic uses <b>Toggle</b> mode for on/off controls automatically. The key's LED now follows Logic, including when you click the control with the mouse.</li>
+    </ol>
+    <h3>2 · Knobs without jumps</h3>
+    <ol>
+      <li>Set the knob to <b>MIDI CC</b> and tick <b>Relative</b> (the Logic Mixer template already does).</li>
+      <li>Learn it the same way as a button. Then open <b>Controller Assignments</b> (<kbd>⌘K</kbd>), switch to <b>Expert View</b> and set <b>Mode: Relative</b> and <b>Format: 2's complement</b>.</li>
+      <li>Not using Relative? Knobs still pick up from the value Logic reports back, so they continue from where the control is.</li>
+    </ol>
+    <h3>3 · Tempo on the screen</h3>
+    <ol>
+      <li><b>File › Project Settings › Synchronization › MIDI</b>: turn on <b>Transmit MIDI Clock</b> and pick Voyager as the destination.</li>
+      <li>The screen shows the tempo with ▶ or ‖, and the Feather's own LED blinks on the beat.</li>
+    </ol>
+    <h3>Sustain pedal</h3>
+    <p>Wire a ¼″ or 3.5 mm jack: tip → pin <code>D4</code>, sleeve → <code>GND</code>. Plug the pedal in before powering up (that's when Voyager learns which way your pedal works). It sends sustain (CC64) on channel 1.</p>
+    <div class="tmpl-footer"><button class="primary" onclick="closeGuide()">Got it</button></div>
+  </div>
+</div>
+
 <div class="tmpl-overlay hidden" id="tmplOverlay">
   <div class="tmpl-card">
     <h2>New layer</h2>
@@ -1226,6 +1295,11 @@ button.push-dirty:hover { background: #261d00; border-color: #f59e0b; }
         <span class="tmpl-icon">⌨</span>
         <span class="tmpl-label">HID Shortcuts</span>
         <span class="tmpl-desc">28 blank HID keys</span>
+      </button>
+      <button class="tmpl-btn" data-tmpl="logic" onclick="selectTmpl(this)">
+        <span class="tmpl-icon">◐</span>
+        <span class="tmpl-label">Logic Mixer</span>
+        <span class="tmpl-desc">Mute / Solo / Arm ×7 with lit feedback, transport row</span>
       </button>
       <button class="tmpl-btn" data-tmpl="empty" onclick="selectTmpl(this)">
         <span class="tmpl-icon">□</span>
@@ -1767,6 +1841,41 @@ const LAYER_TEMPLATES = {
     return def;
   },
 
+  logic: (name) => {
+    // Mute / Solo / Record-arm for 7 tracks as CC toggle buttons with LED feedback,
+    // plus a transport row using Logic's default key commands.
+    const def = mkDefaultLayer(name);
+    def.zones = [
+      {name:'Mute', color:'#FFB020'}, {name:'Solo', color:'#2288FF'},
+      {name:'Rec arm', color:'#FF3B3B'}, {name:'Transport', color:'#00D68F'},
+    ];
+    const rows = [['M', 'Mute', 20], ['S', 'Solo', 30], ['R', 'Record-arm', 40]];
+    const keys = [];
+    rows.forEach(([p, word, base], zi) => {
+      for (let t = 1; t <= 7; t++) keys.push({
+        type:'cc', cc: base + t - 1, channel: 1, mode:'toggle', fb: true,
+        label: p + t, desc: `${word} track ${t} (learn in Logic)`,
+        zone: zi, color: def.zones[zi].color,
+        note:'C4', intervals:[], velocity:'global', keys:[], code:'',
+      });
+    });
+    const TRANSPORT = [
+      [['SPACE'], 'PLY', 'Play / stop'], [['ENTER'], 'RTZ', 'Go to beginning'],
+      [['R'], 'REC', 'Record'], [['C'], 'CYC', 'Cycle on/off'],
+      [['K'], 'MET', 'Metronome on/off'], [['COMMA'], 'REW', 'Rewind one bar'],
+      [['PERIOD'], 'FWD', 'Forward one bar'],
+    ];
+    TRANSPORT.forEach(([k, label, desc]) => keys.push({
+      type:'hid', keys:k, label, desc: desc + ' (Logic key command)', zone: 3, color: def.zones[3].color,
+      note:'C4', intervals:[], channel:1, velocity:'global', code:'',
+    }));
+    def.keys = keys;
+    def.peek = false;            // transport should fire on press, not on release
+    def.enc1 = { turn:{type:'cc', cc:7, ch:1, rel:true}, turn_hold:{type:'cc', cc:10, ch:1, rel:true}, click:{type:'none'} };
+    def.enc2 = { turn:{type:'cc', cc:11, ch:1, rel:true}, turn_hold:{type:'pitch_bend', ch:1}, click:{type:'mode_cycle'} };
+    return def;
+  },
+
   empty: (name) => {
     const def = mkDefaultLayer(name);
     def.keys = Array.from({length:28}, () => ({
@@ -1797,7 +1906,7 @@ function selectTmpl(btn) {
   btn.classList.add('selected');
   _tmplSelected = btn.dataset.tmpl;
   const nameEl = document.getElementById('tmplName');
-  const autoNames = {midi:`Layer ${customLayers.length+1}`, media:'Media Controls', hid:'HID Shortcuts', empty:'Empty Layer'};
+  const autoNames = {midi:`Layer ${customLayers.length+1}`, media:'Media Controls', hid:'HID Shortcuts', logic:'Logic Mixer', empty:'Empty Layer'};
   const currentVal = nameEl.value.trim();
   const isAuto = /^Layer \d+$/.test(currentVal) || Object.values(autoNames).includes(currentVal);
   if (isAuto) nameEl.value = autoNames[_tmplSelected];
@@ -2090,6 +2199,8 @@ function renderGrid(animate = false) {
           return sym[kk] || kk;
         }).join('');
         keyInner = `<div class="key-note" style="font-size:16px;">⌨</div><div class="key-sub">${escHtml(combo.slice(0,6)) || '—'}</div>`;
+      } else if (ktype === 'cc') {
+        keyInner = `<div class="key-note">CC${k.cc ?? 20}</div><div class="key-sub">${k.mode === 'momentary' ? 'hold' : 'toggle'}${(k.channel||1) !== 1 ? ' ch' + k.channel : ''}</div>`;
       } else if (ktype === 'consumer') {
         const codeLabels = {VOLUME_INCREMENT:'VOL+',VOLUME_DECREMENT:'VOL-',MUTE:'MUTE',PLAY_PAUSE:'▶⏸',SCAN_NEXT_TRACK:'⏭',SCAN_PREVIOUS_TRACK:'⏮',FAST_FORWARD:'⏩',REWIND:'⏪',STOP:'⏹',EJECT:'⏏'};
         keyInner = `<div class="key-note" style="font-size:16px;">▶</div><div class="key-sub">${codeLabels[k.code] || k.code || '—'}</div>`;
@@ -2101,6 +2212,7 @@ function renderGrid(animate = false) {
       }
       if (k.label) keyInner += `<div class="key-label">${escHtml(k.label)}</div>`;
       if (k.zone != null && layer.zones?.[k.zone]) keyInner += `<div class="key-zone">${k.zone + 1}</div>`;
+      if (k.fb && ['midi','midi+hid','cc'].includes(ktype)) keyInner += `<div class="fb-badge" title="LED follows Logic"></div>`;
       if (k.desc) el.title = k.desc;
       if (zonePaint !== null) el.classList.add('paint-target');
       keyInner += `<div class="key-ripple"></div>`;
@@ -2196,6 +2308,10 @@ function populateEditor(idx) {
   if (!vel.value) vel.value = 'global';
   document.getElementById('fLabel').value = k.label || '';
   document.getElementById('fDesc').value  = k.desc || '';
+  document.getElementById('fCcNum').value = k.cc ?? 20;
+  document.getElementById('fCcCh').value  = k.channel || 1;
+  document.getElementById('fCcMode').value = k.mode === 'momentary' ? 'momentary' : 'toggle';
+  document.getElementById('fFb').checked  = !!k.fb;
   fillZoneSelect(k);
 
   renderKeyChips(k.keys || []);
@@ -2481,6 +2597,10 @@ function fillZoneSelect(k) {
   sel.value = k.zone == null ? '' : String(k.zone);
 }
 
+// ── LOGIC GUIDE ──
+function openGuide()  { document.getElementById('guideOverlay').classList.remove('hidden'); }
+function closeGuide() { document.getElementById('guideOverlay').classList.add('hidden'); }
+
 // ── THEME ──
 function toggleTheme() {
   const root = document.documentElement;
@@ -2596,12 +2716,20 @@ function makeEncActionRow(label, action, opts, layerIdx, encKey, actionKey) {
 
   ccWrap.appendChild(ccNumIn);
   ccWrap.appendChild(chIn);
+  const relLbl = document.createElement('label');
+  relLbl.className = 'enc-rel';
+  relLbl.title = 'Send relative steps (Logic: Mode Relative, Format 2\'s complement). No value jumps, ever.';
+  const relIn = document.createElement('input');
+  relIn.type = 'checkbox'; relIn.checked = !!action?.rel;
+  relLbl.appendChild(relIn); relLbl.appendChild(document.createTextNode('Relative'));
+  ccWrap.appendChild(relLbl);
   wrap.appendChild(ccWrap);
 
   function applyVis() {
     const t = sel.value;
     ccWrap.style.display  = ENC_HAS_CH.has(t) ? 'flex' : 'none';
     ccNumIn.style.display = t === 'cc' ? '' : 'none';
+    relLbl.style.display  = ['cc','volume','mod_wheel','expression'].includes(t) ? '' : 'none';
   }
   applyVis();
 
@@ -2613,12 +2741,13 @@ function makeEncActionRow(label, action, opts, layerIdx, encKey, actionKey) {
     if (t === 'cc')            act = {type:t, cc, ch};
     else if (ENC_HAS_CH.has(t)) act = {type:t, ch};
     else                        act = {type:t};
+    if (relIn.checked && ['cc','volume','mod_wheel','expression'].includes(t)) act.rel = true;
     customLayers[layerIdx][encKey][actionKey] = act;
     markDirty(layerIdx);
   }
 
   sel.onchange = () => { applyVis(); commit(); };
-  ccNumIn.onchange = chIn.onchange = commit;
+  ccNumIn.onchange = chIn.onchange = relIn.onchange = commit;
 
   return wrap;
 }
@@ -2665,6 +2794,9 @@ function updateTypeUI(type) {
   const hasMidi = type === 'midi' || type === 'midi+hid';
   const hasHid  = type === 'hid'  || type === 'midi+hid';
   const hasCons = type === 'consumer';
+  const hasCc   = type === 'cc';
+  document.getElementById('ccFields').style.display       = hasCc ? '' : 'none';
+  document.getElementById('fbField').style.display       = (hasMidi || hasCc) ? '' : 'none';
   document.getElementById('midiFields').style.display     = hasMidi ? '' : 'none';
   document.getElementById('hidFields').style.display      = hasHid  ? '' : 'none';
   document.getElementById('consumerFields').style.display = hasCons ? '' : 'none';
