@@ -767,6 +767,13 @@ button:disabled { opacity: 0.35; cursor: not-allowed; transform: none; }
 .guide-card h3 { font-size:13px; margin:14px 0 4px; color:var(--accent); font-weight:600; }
 .guide-card code, .guide-card kbd { font-family:var(--mono); font-size:11px; background:var(--surface2); border:1px solid var(--border); border-radius:3px; padding:0 4px; }
 .guide-card p { font-size:12px; color:var(--muted); line-height:1.5; }
+.seq-panel { margin-top:14px; padding:12px 14px; border:1px solid var(--border); border-radius:var(--radius); background:var(--surface); font-size:12px; display:grid; gap:10px; }
+.seq-panel h3 { margin:0; font-size:12px; font-family:var(--mono); color:var(--muted); text-transform:uppercase; letter-spacing:.06em; font-weight:500; }
+.seq-row { display:flex; gap:10px; flex-wrap:wrap; align-items:flex-end; }
+.seq-row label { display:flex; flex-direction:column; gap:4px; font-size:10px; color:var(--muted); }
+.seq-row input { width:64px; background:var(--surface2); border:1px solid var(--border); color:var(--text); padding:5px 7px; border-radius:4px; font-family:var(--mono); font-size:12px; }
+.seq-row input:focus { border-color:var(--accent); outline:none; }
+.seq-hint { color:var(--muted); font-size:11px; line-height:1.5; }
 .zone-bar { display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin:0 0 10px; font-size:12px; }
 .zone-bar .zb-title { font-family:var(--mono); font-size:10px; color:var(--muted); text-transform:uppercase; letter-spacing:.06em; margin-right:2px; }
 .zone-chip { display:inline-flex; align-items:center; gap:6px; padding:3px 6px 3px 4px; border:1px solid var(--border); border-radius:999px; background:var(--surface); cursor:pointer; user-select:none; }
@@ -1019,6 +1026,11 @@ button.push-dirty:hover { background: #261d00; border-color: #f59e0b; }
       Drum
       <span class="mode-badge ro">RO</span>
     </button>
+    <button class="mode-btn readonly" onclick="setMode('seq',this)">
+      <span class="mode-dot" style="background:#9B5CF0;"></span>
+      Sequencer
+      <span class="mode-badge ro">SEQ</span>
+    </button>
   </div>
 
   <div class="main">
@@ -1087,6 +1099,7 @@ button.push-dirty:hover { background: #261d00; border-color: #f59e0b; }
           <svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0110 0v4"/></svg>
           Read-only — reflects current keyboard state
         </div>
+        <div class="seq-panel" id="seqPanel" style="display:none;"></div>
       </div>
 
       <div class="editor-panel" id="editorPanel">
@@ -1400,7 +1413,8 @@ let selectedKey = null;
 let activeModeBtn = null;
 let dirtyLayers = new Set(); // indices of layers with unpushed changes
 let deviceLayerCount = 0;     // how many custom layers the keyboard actually has
-let deviceState = {mode: null, macro: false, root: 'C', scale: 'Ionian', octave: 0, drum_map: 'GM', storage_writable: null};
+let deviceState = {mode: null, macro: false, root: 'C', scale: 'Ionian', octave: 0, drum_map: 'GM', storage_writable: null,
+  seq: {ch:[10,2,3], drums:[36,38,42,46,39,45,37,49], bpm:120, bars:[1,1,1]}};
 let syncTimer = null;
 
 function markDirty(idx) {
@@ -1592,13 +1606,13 @@ function handleIncoming(line) {
       tour: msg.tour !== false,
     };
     // Commit incrementally so each layer becomes visible as it arrives — no need to wait for state_done
-    customLayers = _syncLayers.map((l, i) => l || customLayers[i] || mkDefaultLayer(`Layer ${i+1}`));
+    customLayers = Array.from(_syncLayers, (l, i) => l || customLayers[i] || mkDefaultLayer(`Layer ${i+1}`));  // Array.from: map() skips gaps
     renderSidebar();
 
   } else if (msg.type === 'state_done') {
     // Final commit — all layers arrived
     if (_syncLayers) {
-      customLayers = _syncLayers.map((l, i) => l || mkDefaultLayer(`Layer ${i+1}`));
+      customLayers = Array.from(_syncLayers, (l, i) => l || mkDefaultLayer(`Layer ${i+1}`));
       _syncLayers = null;
     }
     dirtyLayers.clear();
@@ -1639,11 +1653,12 @@ function handleIncoming(line) {
 }
 
 function applyDeviceState(msg) {
-  ['mode','macro','root','scale','octave','drum_map','storage_writable'].forEach(k => {
+  ['mode','macro','root','scale','octave','drum_map','storage_writable','seq'].forEach(k => {
     if (k in msg) deviceState[k] = msg[k];
   });
   if ('custom_layer_count' in msg) deviceLayerCount = msg.custom_layer_count;
   updateStorageUI();
+  if (currentMode === 'seq' && 'seq' in msg) renderSeqPanel();
 }
 
 function updateStorageUI() {
@@ -1672,7 +1687,7 @@ async function setStorage(writable) {
 // Firmware mode index for a built-in mode, based on what's actually on the keyboard
 function deviceModeIndex(mode) {
   if (typeof mode === 'number') return mode;
-  return deviceLayerCount + ['manual','smart','drum'].indexOf(mode);
+  return deviceLayerCount + ['manual','smart','drum','seq'].indexOf(mode);
 }
 
 // ── LAYERS ──
@@ -2020,7 +2035,8 @@ function setMode(mode, btn) {
   zonePaint = null; renderZoneBar();
   renderGrid(true);
   const nameInput = document.getElementById('layerNameInput');
-  nameInput.value = mode === 'manual' ? 'Manual' : mode === 'smart' ? 'Smart' : 'Drum';
+  nameInput.value = {manual:'Manual', smart:'Smart', drum:'Drum', seq:'Sequencer'}[mode] || mode;
+  renderSeqPanel();
   nameInput.readOnly = true;
   document.getElementById('toolbarActions').innerHTML = `
     <div class="ro-banner">
@@ -2060,6 +2076,7 @@ function selectCustomLayer(idx) {
   renderEncoders(idx);
   zonePaint = null;
   renderZoneBar();
+  renderSeqPanel();
 }
 
 // ── GRID ──
@@ -2105,6 +2122,19 @@ const READONLY_DATA = {
              '#0F6E56','#993C1D','#993C1D','#0F6E56','#0F6E56','#993C1D','#5F5E5A',
              '#7B5CF0','#7B5CF0','#7B5CF0','#7B5CF0','#7B5CF0','#7B5CF0','#7B5CF0'],
     subs: [],
+  },
+  seq: {
+    rows: [
+      ['1','e','&','a','DRUMS','KCK','SNR'],
+      ['2','e','&','a','BASS','CHH','OHH'],
+      ['3','e','&','a','SYNTH','CLP','TOM'],
+      ['4','e','&','a','▶ / ■','RIM','CRS'],
+    ],
+    colors: ['#3a3a42','#26262c','#26262c','#26262c','#FF8C00','#FF8C00','#FF8C00',
+             '#3a3a42','#26262c','#26262c','#26262c','#2288FF','#FF8C00','#FF8C00',
+             '#3a3a42','#26262c','#26262c','#26262c','#9B5CF0','#FF8C00','#FF8C00',
+             '#3a3a42','#26262c','#26262c','#26262c','#00B050','#FF8C00','#FF8C00'],
+    subs: ['beat 1','','','','track','','', 'beat 2','','','','track','','', 'beat 3','','','','track','','', 'beat 4','','','','hold=rec','',''],
   },
   drum: {
     rows: [
@@ -2595,6 +2625,43 @@ function fillZoneSelect(k) {
   sel.innerHTML = '<option value="">No zone</option>' +
     (layer?.zones || []).map((z, i) => `<option value="${i}">${i + 1} · ${escHtml(z.name)}</option>`).join('');
   sel.value = k.zone == null ? '' : String(k.zone);
+}
+
+// ── SEQUENCER SETTINGS ──
+const SEQ_DRUM_NAMES = ['Kick','Snare','Closed hat','Open hat','Clap','Low tom','Rim','Crash'];
+const SEQ_TRACKS = ['Drums','Bass','Synth'];
+function clampInt(v, lo, hi, dflt) { const n = parseInt(v); return isNaN(n) ? dflt : Math.max(lo, Math.min(hi, n)); }
+
+function renderSeqPanel() {
+  const el = document.getElementById('seqPanel');
+  if (!el) return;
+  if (currentMode !== 'seq') { el.style.display = 'none'; return; }
+  const st = deviceState.seq || {};
+  el.style.display = 'grid';
+  el.innerHTML = `
+    <h3>Sequencer settings</h3>
+    <div class="seq-hint">Each track plays into its own Logic instrument: set each Logic track's MIDI input to the channel below.
+      On the keyboard, hold ▶/■ to record, tap it to play or stop. Tempo follows Logic when Logic is playing.</div>
+    <div class="seq-row">
+      ${SEQ_TRACKS.map((n, i) => `<label>${n} channel<input type="number" id="seqCh${i}" min="1" max="16" value="${st.ch?.[i] ?? [10,2,3][i]}"></label>`).join('')}
+      <label>Tempo (BPM, when Logic isn't playing)<input type="number" id="seqBpm" min="20" max="300" value="${st.bpm ?? 120}"></label>
+    </div>
+    <div class="seq-row">
+      ${SEQ_DRUM_NAMES.map((n, i) => `<label>${n}<input type="number" id="seqDrum${i}" min="0" max="127" value="${st.drums?.[i] ?? [36,38,42,46,39,45,37,49][i]}"></label>`).join('')}
+    </div>
+    <div class="seq-row"><button class="primary" id="seqApply" ${connected ? '' : 'disabled'}>Apply to keyboard</button>
+      <span class="seq-hint">Loop lengths now: ${SEQ_TRACKS.map((n, i) => `${n} ${st.bars?.[i] ?? 1} bar${(st.bars?.[i] ?? 1) > 1 ? 's' : ''}`).join(' · ')}</span></div>`;
+  document.getElementById('seqApply').onclick = applySeqSettings;
+}
+
+function applySeqSettings() {
+  const ch = [0,1,2].map(i => clampInt(document.getElementById('seqCh' + i).value, 1, 16, [10,2,3][i]));
+  const drums = [...Array(8).keys()].map(i => clampInt(document.getElementById('seqDrum' + i).value, 0, 127, [36,38,42,46,39,45,37,49][i]));
+  const bpm = clampInt(document.getElementById('seqBpm').value, 20, 300, 120);
+  deviceState.seq = {...(deviceState.seq || {}), ch, drums, bpm};
+  serialSend({cmd:'set_seq', ch, drums, bpm});
+  renderSeqPanel();
+  log('Sequencer settings sent to the keyboard', 'ok');
 }
 
 // ── LOGIC GUIDE ──
