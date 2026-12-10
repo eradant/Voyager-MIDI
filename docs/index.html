@@ -754,6 +754,22 @@ button:disabled { opacity: 0.35; cursor: not-allowed; transform: none; }
 .theme-toggle:hover { color: var(--text); background: var(--surface2); transform: none; }
 
 /* ── SYNC PILLS ── */
+.zone-bar { display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin:0 0 10px; font-size:12px; }
+.zone-bar .zb-title { font-family:var(--mono); font-size:10px; color:var(--muted); text-transform:uppercase; letter-spacing:.06em; margin-right:2px; }
+.zone-chip { display:inline-flex; align-items:center; gap:6px; padding:3px 6px 3px 4px; border:1px solid var(--border); border-radius:999px; background:var(--surface); cursor:pointer; user-select:none; }
+.zone-chip:hover { border-color:var(--border2); }
+.zone-chip.painting { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent) inset; }
+.zone-chip .zc-num { width:16px; height:16px; border-radius:50%; display:inline-flex; align-items:center; justify-content:center; font-family:var(--mono); font-size:10px; font-weight:600; color:#000; position:relative; overflow:hidden; }
+.zone-chip .zc-num input[type=color] { position:absolute; inset:0; opacity:0; cursor:pointer; width:100%; height:100%; border:0; padding:0; }
+.zone-chip .zc-count { color:var(--muted); font-family:var(--mono); font-size:10px; }
+.zone-chip .zc-x { color:var(--muted); padding:0 2px; }
+.zone-chip .zc-x:hover { color:var(--danger); }
+.zone-add { padding:3px 10px; border-radius:999px; font-size:12px; }
+.zone-opts { margin-left:auto; display:flex; gap:12px; color:var(--muted); font-size:11px; }
+.zone-opts label { display:inline-flex; align-items:center; gap:5px; cursor:pointer; }
+.zone-hint { width:100%; font-size:11px; color:var(--accent); }
+.key-zone { position:absolute; top:4px; left:5px; font-family:var(--mono); font-size:9px; font-weight:700; opacity:.85; }
+.key.paint-target { cursor:cell; }
 .push-dirty { border-color: var(--accent) !important; color: var(--accent) !important; box-shadow: 0 0 0 1px var(--accent) inset; }
 .storage-banner {
   display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
@@ -1049,6 +1065,7 @@ button.push-dirty:hover { background: #261d00; border-color: #f59e0b; }
             </div>
           </div>
         </div>
+        <div class="zone-bar" id="zoneBar" style="display:none;"></div>
         <div class="kb-wrap" id="kbWrap">
           <div class="key-grid" id="keyGrid"></div>
         </div>
@@ -1137,6 +1154,14 @@ button.push-dirty:hover { background: #261d00; border-color: #f59e0b; }
               <div class="field" style="margin-top:10px;">
                 <label>Label <span style="font-size:9px;color:var(--muted);text-transform:none;font-family:var(--sans);">(3 chars max)</span></label>
                 <input type="text" id="fLabel" maxlength="3" placeholder="e.g. KCK" oninput="saveKeyField('label',this.value.slice(0,3))">
+              </div>
+              <div class="field" style="margin-top:10px;">
+                <label>Description <span style="font-size:9px;color:var(--muted);text-transform:none;font-family:var(--sans);">(shown on the screen, 40 chars)</span></label>
+                <input type="text" id="fDesc" maxlength="40" placeholder="e.g. Screenshot & record toolbar" oninput="saveKeyField('desc',this.value.slice(0,40), true)">
+              </div>
+              <div class="field" style="margin-top:10px;">
+                <label>Zone</label>
+                <select id="fZone" onchange="setKeyZone(selectedKey, this.value === '' ? null : +this.value)"></select>
               </div>
             </div>
 
@@ -1488,6 +1513,9 @@ function handleIncoming(line) {
       keys: incomingKeys.length ? incomingKeys.map(k => ({ ...defKey, ...k })) : def.keys,
       enc1: msg.enc1 && Object.keys(msg.enc1).length ? msg.enc1 : def.enc1,
       enc2: msg.enc2 && Object.keys(msg.enc2).length ? msg.enc2 : def.enc2,
+      zones: Array.isArray(msg.zones) ? msg.zones : [],
+      peek: msg.peek !== false,
+      tour: msg.tour !== false,
     };
     // Commit incrementally so each layer becomes visible as it arrives — no need to wait for state_done
     customLayers = _syncLayers.map((l, i) => l || customLayers[i] || mkDefaultLayer(`Layer ${i+1}`));
@@ -1590,8 +1618,13 @@ function mkDefaultLayer(name) {
       keys: [],
       code: '',
       label: '',
+      desc: '',
+      zone: null,
       color: SWATCHES[i % SWATCHES.length]
     })),
+    zones: [],
+    peek: true,
+    tour: true,
     enc1: {
       turn:      {type:'volume',     ch:1},
       turn_hold: {type:'cc', cc:7,   ch:1},
@@ -1604,6 +1637,21 @@ function mkDefaultLayer(name) {
     },
   };
 }
+
+// Plain-English descriptions for template keys (shown on the keyboard's screen)
+const TEMPLATE_DESC = {
+  PLY:'Play or pause', STP:'Stop playback', NXT:'Next track', PRV:'Previous track',
+  FFW:'Fast forward', REW:'Rewind', EJT:'Eject', 'VO+':'Volume up', 'VO-':'Volume down', MUT:'Mute audio',
+  MX1:'F13 - free key, bind in any app', MX2:'F14 - free key, bind in any app',
+  MX3:'F15 - free key, bind in any app', MX4:'F16 - free key, bind in any app',
+  SPC:'Spotlight search', TAB:'Switch app', CLO:'Close window', QUT:'Quit app', HID:'Hide app', MIN:'Minimise window',
+  SCR:'Screenshot & record toolbar', SS3:'Screenshot whole screen', SS4:'Screenshot a selection',
+  MCC:'Mission Control', MCD:'App windows (Expose)', DSL:'Desktop to the left', DSR:'Desktop to the right',
+  UND:'Undo', RDO:'Redo', CUT:'Cut', CPY:'Copy', PST:'Paste', ALL:'Select all', FND:'Find',
+  SAV:'Save', SAS:'Save as', NEW:'New', OPN:'Open', PRT:'Print', SWT:'Switch app', SWB:'Switch app backwards',
+  'SP<':'Desktop to the left', 'SP>':'Desktop to the right', SPT:'Spotlight search',
+  SSC:'Screenshot selection to clipboard', LCK:'Lock screen', LGO:'Log out', EMJ:'Emoji picker',
+};
 
 // ── LAYER TEMPLATES ──
 const LAYER_TEMPLATES = {
@@ -1647,13 +1695,20 @@ const LAYER_TEMPLATES = {
       {type:'hid', keys:['CTRL','RIGHT'],       label:'DSR', color:'#9090A0'},
     ];
     const def = mkDefaultLayer(name);
-    def.keys = MEDIA_KEYS.map(k => ({
+    def.zones = [
+      {name:'Playback', color:'#2288FF'}, {name:'Volume', color:'#00D68F'},
+      {name:'Mix keys', color:'#FF8C00'}, {name:'Apps', color:'#FF4D8D'}, {name:'Screen', color:'#9090A0'},
+    ];
+    const zoneOf = i => i < 7 ? 0 : i < 10 ? 1 : i < 14 ? 2 : i < 21 ? 3 : 4;
+    def.keys = MEDIA_KEYS.map((k, i) => ({
       type: k.type || 'consumer',
       note: 'C4', intervals: [], channel: 1, velocity: 'global',
       keys:  k.keys  || [],
       code:  k.code  || '',
       label: k.label || '',
-      color: k.color || '#9090A0',
+      desc:  TEMPLATE_DESC[k.label] || '',
+      zone:  zoneOf(i),
+      color: def.zones[zoneOf(i)].color,
     }));
     return def;
   },
@@ -1695,13 +1750,19 @@ const LAYER_TEMPLATES = {
       {keys:['CTRL','CMD','SPACE'],label:'EMJ', color:'#FF8C00'},
     ];
     const def = mkDefaultLayer(name);
-    def.keys = HID_KEYS.map(k => ({
+    def.zones = [
+      {name:'Editing', color:'#7B5CF0'}, {name:'File', color:'#00D68F'},
+      {name:'Navigate', color:'#2288FF'}, {name:'System', color:'#FF8C00'},
+    ];
+    def.keys = HID_KEYS.map((k, i) => ({
       type: 'hid',
       note: 'C4', intervals: [], channel: 1, velocity: 'global',
       keys:  k.keys,
       code:  '',
       label: k.label,
-      color: k.color,
+      desc:  TEMPLATE_DESC['H:' + k.label] || TEMPLATE_DESC[k.label] || '',
+      zone:  Math.floor(i / 7),
+      color: k.label === 'QUT' ? '#FF3B3B' : def.zones[Math.floor(i / 7)].color,
     }));
     return def;
   },
@@ -1769,6 +1830,7 @@ async function deleteLayer(idx) {
   currentMode = null;
   selectedKey = null;
   closeEditor();
+  zonePaint = null; renderZoneBar();
   document.getElementById('encRow').style.display = 'none';
   renderGrid();
 }
@@ -1789,7 +1851,8 @@ async function pushCurrentLayer() {
 
 async function pushLayer(idx) {
   const layer = customLayers[idx];
-  await serialSend({cmd: 'push_layer', idx, layer: {name: layer.name, keys: layer.keys, enc1: layer.enc1, enc2: layer.enc2}});
+  await serialSend({cmd: 'push_layer', idx, layer: {name: layer.name, keys: layer.keys, enc1: layer.enc1, enc2: layer.enc2,
+    zones: layer.zones || [], peek: layer.peek !== false, tour: layer.tour !== false}});
 }
 
 async function pushAllLayers() {
@@ -1845,6 +1908,7 @@ function setMode(mode, btn) {
   selectedKey = null;
   closeEditor();
   document.getElementById('encRow').style.display = 'none';
+  zonePaint = null; renderZoneBar();
   renderGrid(true);
   const nameInput = document.getElementById('layerNameInput');
   nameInput.value = mode === 'manual' ? 'Manual' : mode === 'smart' ? 'Smart' : 'Drum';
@@ -1885,6 +1949,8 @@ function selectCustomLayer(idx) {
     <span class="toolbar-sep"></span>
     <button class="danger" onclick="deleteLayer(${idx})">Delete</button>`;
   renderEncoders(idx);
+  zonePaint = null;
+  renderZoneBar();
 }
 
 // ── GRID ──
@@ -2034,6 +2100,9 @@ function renderGrid(animate = false) {
           ${ktype === 'midi+hid' ? `<div class="key-sub" style="font-size:9px;opacity:0.7;">+HID</div>` : ''}`;
       }
       if (k.label) keyInner += `<div class="key-label">${escHtml(k.label)}</div>`;
+      if (k.zone != null && layer.zones?.[k.zone]) keyInner += `<div class="key-zone">${k.zone + 1}</div>`;
+      if (k.desc) el.title = k.desc;
+      if (zonePaint !== null) el.classList.add('paint-target');
       keyInner += `<div class="key-ripple"></div>`;
       el.innerHTML = keyInner;
       el.addEventListener('mousedown', () => {
@@ -2045,7 +2114,7 @@ function renderGrid(animate = false) {
         }
         document.addEventListener('mouseup', () => el.classList.remove('pressed'), {once: true});
       });
-      el.onclick = () => selectKey(i);
+      el.onclick = () => zonePaint !== null ? paintKey(i) : selectKey(i);
       grid.appendChild(el);
     });
     if (animate && typeof anime !== 'undefined') {
@@ -2072,7 +2141,9 @@ function scaleKeyboard() {
   const aw = area.clientWidth  - 40;
   const encRowEl = document.getElementById('encRow');
   const encRowH  = encRowEl ? encRowEl.clientHeight : 0;
-  const ah = area.clientHeight - 80 - encRowH;
+  const zoneBarEl = document.getElementById('zoneBar');
+  const zoneBarH = zoneBarEl && zoneBarEl.style.display !== 'none' ? zoneBarEl.clientHeight + 10 : 0;
+  const ah = area.clientHeight - 80 - encRowH - zoneBarH;
   if (aw <= 0 || ah <= 0) return;
   const COLS=7, ROWS=4, GAP=6, PAD=16;
   const maxCellW = (aw - PAD*2 - GAP*(COLS-1)) / COLS;
@@ -2086,6 +2157,7 @@ function scaleKeyboard() {
   // Pin enc row to the same width as kb-wrap (grid + gaps + wrap padding + border)
   const wrapW = COLS * Math.floor(cellW) + (COLS - 1) * GAP + PAD * 2 + 2;
   if (encRowEl) encRowEl.style.width = wrapW + 'px';
+  if (zoneBarEl) zoneBarEl.style.width = wrapW + 'px';
 }
 
 new ResizeObserver(scaleKeyboard).observe(document.getElementById('kbArea'));
@@ -2123,6 +2195,8 @@ function populateEditor(idx) {
   vel.value = k.velocity || 'global';
   if (!vel.value) vel.value = 'global';
   document.getElementById('fLabel').value = k.label || '';
+  document.getElementById('fDesc').value  = k.desc || '';
+  fillZoneSelect(k);
 
   renderKeyChips(k.keys || []);
   const cons = document.getElementById('fConsumer');
@@ -2260,10 +2334,11 @@ function onNoteInput(el) {
   }
 }
 
-function saveKeyField(field, value) {
+function saveKeyField(field, value, quiet = false) {
   if (selectedKey === null || typeof currentMode !== 'number') return;
   customLayers[currentMode].keys[selectedKey][field] = value;
   markDirty(currentMode);
+  if (quiet) return;
   renderGrid();
   document.querySelectorAll('.key')[selectedKey]?.classList.add('selected');
 }
@@ -2272,11 +2347,138 @@ function clearKey() {
   if (selectedKey === null || typeof currentMode !== 'number') return;
   customLayers[currentMode].keys[selectedKey] = {
     type:'midi', note:'C4', intervals:[], channel:1, velocity:'global',
-    keys:[], code:'', label:'', color:'#9090A0'
+    keys:[], code:'', label:'', desc:'', zone:null, color:'#9090A0'
   };
   populateEditor(selectedKey);
   renderGrid();
   document.querySelectorAll('.key')[selectedKey]?.classList.add('selected');
+}
+
+// ── ZONES ──
+// Named groups of keys. A key's LED colour follows its zone, the keyboard screen shows
+// zone numbers on its key map, and (optionally) tours the zones when you switch layers.
+const MAX_ZONES = 5;
+const ZONE_COLORS = ['#2288FF','#00D68F','#FF8C00','#FF4D8D','#7B5CF0'];
+let zonePaint = null;   // zone index being painted onto keys, or null
+
+function curLayer() { return typeof currentMode === 'number' ? customLayers[currentMode] : null; }
+
+function renderZoneBar() {
+  const bar = document.getElementById('zoneBar');
+  const layer = curLayer();
+  if (!layer) { bar.style.display = 'none'; scaleKeyboard(); return; }
+  layer.zones = layer.zones || [];
+  bar.style.display = 'flex';
+  bar.innerHTML = '<span class="zb-title">Zones</span>';
+  layer.zones.forEach((z, zi) => {
+    const count = layer.keys.filter(k => k.zone === zi).length;
+    const chip = document.createElement('span');
+    chip.className = 'zone-chip' + (zonePaint === zi ? ' painting' : '');
+    chip.title = 'Click to paint keys into this zone · double-click to rename · click the dot to change colour';
+    chip.innerHTML = `<span class="zc-num" style="background:${z.color}">${zi + 1}<input type="color" value="${/^#[0-9a-f]{6}$/i.test(z.color) ? z.color : '#9090a0'}"></span>
+      <span class="zc-name">${escHtml(z.name)}</span><span class="zc-count">${count}</span><span class="zc-x" title="Delete zone">×</span>`;
+    chip.onclick = e => {
+      if (e.target.closest('.zc-x')) { deleteZone(zi); return; }
+      if (e.target.tagName === 'INPUT') return;
+      zonePaint = zonePaint === zi ? null : zi;
+      if (zonePaint !== null) closeEditor();
+      renderZoneBar(); renderGrid();
+    };
+    chip.ondblclick = e => {
+      if (e.target.tagName === 'INPUT') return;
+      const n = prompt('Zone name (10 characters fit on the screen):', z.name);
+      if (n && n.trim()) { z.name = n.trim().slice(0, 10); markDirty(currentMode); renderZoneBar(); }
+    };
+    const ci = chip.querySelector('input');
+    ci.onclick = e => e.stopPropagation();
+    ci.oninput = () => setZoneColor(zi, ci.value);
+    bar.appendChild(chip);
+  });
+  if (layer.zones.length < MAX_ZONES) {
+    const add = document.createElement('button');
+    add.className = 'zone-add'; add.textContent = '+ Zone';
+    add.onclick = addZone;
+    bar.appendChild(add);
+  }
+  const opts = document.createElement('span');
+  opts.className = 'zone-opts';
+  opts.innerHTML = `
+    <label title="Shortcut and media keys fire when you let go. Hold one for about half a second to see what it does on the keyboard's screen; letting go then cancels it."><input type="checkbox" id="optPeek" ${layer.peek !== false ? 'checked' : ''}> Hold to peek</label>
+    <label title="When you switch to this layer, the keys light up one zone at a time while the screen names each zone."><input type="checkbox" id="optTour" ${layer.tour !== false ? 'checked' : ''}> Zone tour</label>`;
+  bar.appendChild(opts);
+  opts.querySelector('#optPeek').onchange = e => { layer.peek = e.target.checked; markDirty(currentMode); };
+  opts.querySelector('#optTour').onchange = e => { layer.tour = e.target.checked; markDirty(currentMode); };
+  if (zonePaint !== null) {
+    const hint = document.createElement('div');
+    hint.className = 'zone-hint';
+    hint.innerHTML = `Click keys to add them to <b>${escHtml(layer.zones[zonePaint].name)}</b> (click again to remove). Click the zone or press Esc when done.`;
+    bar.appendChild(hint);
+  }
+  scaleKeyboard();
+}
+
+function addZone() {
+  const layer = curLayer(); if (!layer) return;
+  if (layer.zones.length >= MAX_ZONES) return;
+  const n = prompt('Name the zone (e.g. Playback, Editing). 10 characters fit on the screen:', `Zone ${layer.zones.length + 1}`);
+  if (!n || !n.trim()) return;
+  const used = new Set(layer.zones.map(z => z.color.toLowerCase()));
+  const color = ZONE_COLORS.find(c => !used.has(c.toLowerCase())) || ZONE_COLORS[layer.zones.length % ZONE_COLORS.length];
+  layer.zones.push({name: n.trim().slice(0, 10), color});
+  zonePaint = layer.zones.length - 1;      // go straight into painting it
+  closeEditor();
+  markDirty(currentMode);
+  renderZoneBar(); renderGrid();
+}
+
+function deleteZone(zi) {
+  const layer = curLayer(); if (!layer) return;
+  if (!confirm(`Delete zone "${layer.zones[zi].name}"? Its keys keep their current colour.`)) return;
+  layer.zones.splice(zi, 1);
+  layer.keys.forEach(k => {
+    if (k.zone === zi) k.zone = null;
+    else if (k.zone != null && k.zone > zi) k.zone -= 1;
+  });
+  zonePaint = null;
+  markDirty(currentMode);
+  renderZoneBar(); renderGrid();
+}
+
+function setZoneColor(zi, color) {
+  const layer = curLayer(); if (!layer) return;
+  layer.zones[zi].color = color;
+  layer.keys.forEach(k => { if (k.zone === zi) k.color = color; });
+  markDirty(currentMode);
+  const num = document.querySelectorAll('#zoneBar .zc-num')[zi];
+  if (num) num.style.background = color;
+  renderGrid();
+}
+
+function setKeyZone(idx, zi) {
+  const layer = curLayer(); if (!layer || idx === null) return;
+  const k = layer.keys[idx];
+  k.zone = zi;
+  if (zi !== null && layer.zones[zi]) k.color = layer.zones[zi].color;
+  markDirty(currentMode);
+  renderZoneBar();
+  renderGrid();
+  if (selectedKey !== null) {
+    document.querySelectorAll('.key')[selectedKey]?.classList.add('selected');
+    buildSwatches(layer.keys[selectedKey].color);
+  }
+}
+
+function paintKey(idx) {
+  const layer = curLayer(); if (!layer || zonePaint === null) return;
+  setKeyZone(idx, layer.keys[idx].zone === zonePaint ? null : zonePaint);
+}
+
+function fillZoneSelect(k) {
+  const sel = document.getElementById('fZone');
+  const layer = curLayer();
+  sel.innerHTML = '<option value="">No zone</option>' +
+    (layer?.zones || []).map((z, i) => `<option value="${i}">${i + 1} · ${escHtml(z.name)}</option>`).join('');
+  sel.value = k.zone == null ? '' : String(k.zone);
 }
 
 // ── THEME ──
@@ -2749,6 +2951,7 @@ function exitVisualizer() {
 }
 
 document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && zonePaint !== null) { zonePaint = null; renderZoneBar(); renderGrid(); return; }
   if (e.key === 'Escape' && vizActive) exitVisualizer();
   if (e.key === 'Escape' && !document.getElementById('tmplOverlay').classList.contains('hidden')) closeTmplModal();
   if (e.key === 'Enter'  && !document.getElementById('tmplOverlay').classList.contains('hidden') && document.activeElement.id !== 'tmplName') confirmTmpl();
