@@ -1625,6 +1625,7 @@ function handleIncoming(line) {
   } else if (msg.type === 'ack') {
     if ('storage_writable' in msg) { deviceState.storage_writable = msg.storage_writable; updateStorageUI(); }
     if (msg.cmd === 'push_layer') {
+      clearPushTimer(msg.idx);
       deviceLayerCount = Math.max(deviceLayerCount, msg.idx + 1);
       if (msg.saved) {
         log(`Layer ${msg.idx + 1} pushed & saved`, 'ok');
@@ -1649,6 +1650,9 @@ function handleIncoming(line) {
     if (vizActive) spawnParticles(msg.key, msg.color);
   } else if (msg.type === 'err') {
     log('Keyboard: ' + msg.msg, 'err');
+    // an error instead of an ack: stop waiting on any push so the status doesn't stick
+    Object.keys(pushTimers).forEach(i => clearPushTimer(+i));
+    updateSyncPill();
   }
 }
 
@@ -1973,9 +1977,49 @@ async function pushCurrentLayer() {
   log(`Pushing layer ${currentMode + 1} to keyboard…`);
 }
 
+// Only the fields a key's type uses: smaller pushes are easier on the keyboard's memory.
+// (The keyboard and the app both fill in defaults for anything left out.)
+function compactKey(k) {
+  const t = k.type || 'midi';
+  const out = {type: t};
+  if (k.color) out.color = k.color;
+  if (k.label) out.label = k.label;
+  if (k.desc) out.desc = k.desc;
+  if (k.zone !== null && k.zone !== undefined && k.zone !== '') out.zone = k.zone;
+  if (t === 'midi' || t === 'midi+hid') {
+    out.note = k.note || 'C4';
+    out.intervals = k.intervals || [];
+    if ((k.channel || 1) !== 1) out.channel = k.channel;
+    if (k.velocity && k.velocity !== 'global') out.velocity = k.velocity;
+  }
+  if (t === 'hid' || t === 'midi+hid') out.keys = k.keys || [];
+  if (t === 'consumer') out.code = k.code || '';
+  if (t === 'cc') {
+    out.cc = k.cc ?? 20;
+    if ((k.channel || 1) !== 1) out.channel = k.channel;
+    out.mode = k.mode === 'momentary' ? 'momentary' : 'toggle';
+  }
+  if (k.fb && ['midi', 'midi+hid', 'cc'].includes(t)) out.fb = true;
+  return out;
+}
+
+const PUSH_TIMEOUT_MS = 4000;
+const pushTimers = {};          // layer idx -> timer waiting for the keyboard's ack
+
+function clearPushTimer(idx) {
+  if (pushTimers[idx]) { clearTimeout(pushTimers[idx]); delete pushTimers[idx]; }
+}
+
 async function pushLayer(idx) {
   const layer = customLayers[idx];
-  await serialSend({cmd: 'push_layer', idx, layer: {name: layer.name, keys: layer.keys, enc1: layer.enc1, enc2: layer.enc2,
+  clearPushTimer(idx);
+  pushTimers[idx] = setTimeout(() => {
+    delete pushTimers[idx];
+    log(`The keyboard didn't confirm layer ${idx + 1}. Check it's connected (reconnect after a reboot) and push again.`, 'err');
+    updateSyncPill();
+  }, PUSH_TIMEOUT_MS);
+  await serialSend({cmd: 'push_layer', idx, layer: {name: layer.name, keys: layer.keys.map(compactKey),
+    enc1: layer.enc1, enc2: layer.enc2,
     zones: layer.zones || [], peek: layer.peek !== false, tour: layer.tour !== false}});
 }
 
