@@ -1566,6 +1566,60 @@ async function startReader() {
 // Buffer for streaming layer sync
 let _syncLayers = null;
 let _syncExpected = 0;
+let _syncGot = [];        // per layer: Set of key indexes that actually arrived
+let _syncWant = [];       // per layer: key count the keyboard said it would send
+let _syncAsked = new Set(); // layers re-requested and not answered yet
+let _syncRetries = 0;
+let _syncRetryTimer = null;
+const SYNC_RETRIES = 3;
+
+// Which layers are missing keys (or never arrived at all)
+function syncShortLayers() {
+  const short = [];
+  for (let i = 0; i < _syncExpected; i++) {
+    if (!_syncLayers?.[i] || (_syncGot[i]?.size ?? 0) < (_syncWant[i] ?? 0)) short.push(i);
+  }
+  return short;
+}
+
+// After state_done / layer_done: re-ask for short layers, or finish the sync
+function syncCheck() {
+  if (!_syncLayers || _syncAsked.size) return;
+  const short = syncShortLayers();
+  if (short.length && _syncRetries < SYNC_RETRIES && connected) {
+    _syncRetries++;
+    log(`Some keys didn't arrive — asking again for layer ${short.map(i => i + 1).join(', ')}…`);
+    short.forEach(i => { _syncAsked.add(i); serialSend({cmd: 'get_layer', idx: i}); });
+    clearTimeout(_syncRetryTimer);   // keyboard didn't answer: count it as a failed try
+    _syncRetryTimer = setTimeout(() => { _syncAsked.clear(); syncCheck(); }, 3000);
+    return;
+  }
+  syncFinish(short);
+}
+
+function syncFinish(short) {
+  clearTimeout(_syncRetryTimer);
+  const what = short.map(i => {
+    if (!_syncLayers[i]) return `layer ${i+1} (all of it)`;
+    const miss = (_syncWant[i] ?? 0) - (_syncGot[i]?.size ?? 0);
+    return `layer ${i+1} (${miss} key${miss === 1 ? '' : 's'})`;
+  }).join(', ');
+  customLayers = Array.from(_syncLayers, (l, i) => l || mkDefaultLayer(`Layer ${i+1}`));
+  _syncLayers = null;
+  dirtyLayers.clear();
+  renderSidebar();
+  // Redraw whatever is open so the editor shows the keyboard's keys, not stale ones
+  if (typeof currentMode === 'number' && currentMode < customLayers.length) selectCustomLayer(currentMode);
+  else if (customLayers.length > 0 && currentMode === null) selectCustomLayer(0);
+  updateSyncPill();
+  if (short.length) {
+    log(`Sync incomplete — missing from ${what}. Those keys show defaults here; don't push them. Reconnect to try again.`, 'err');
+    return;
+  }
+  const kb = deviceState.mem_free > 0 ? ` · keyboard has ${Math.round(deviceState.mem_free / 1024)} KB free` : '';
+  log(`Synced — ${customLayers.length} custom layer(s)${kb}`, 'ok');
+  console.log('Sync complete. customLayers:', customLayers);
+}
 
 function handleIncoming(line) {
   let msg;
@@ -1578,6 +1632,7 @@ function handleIncoming(line) {
     deviceLayerCount = _syncExpected;
     applyDeviceState(msg);
     _syncLayers = new Array(_syncExpected);
+    _syncGot = []; _syncWant = []; _syncAsked.clear(); _syncRetries = 0; clearTimeout(_syncRetryTimer);
     const names = msg.custom_layer_names || [];
     // Seed with name-only defaults so sidebar isnt empty during streaming
     customLayers = names.map((n, i) => mkDefaultLayer(n || `Layer ${i + 1}`));
@@ -1594,8 +1649,12 @@ function handleIncoming(line) {
     }
     const defKey = mkDefaultLayer('_').keys[0];
     const def    = mkDefaultLayer(msg.name || `Layer ${msg.idx + 1}`);
-    const incomingKeys = Array.isArray(msg.keys) ? msg.keys : [];
-    console.log(`Layer ${msg.idx} received — ${incomingKeys.length} keys, first key:`, incomingKeys[0]);
+    // Newer firmware sends the keys afterwards, one 'layer_key' message each (key_count of them)
+    const incomingKeys = Array.isArray(msg.keys) ? msg.keys
+      : Array.from({length: msg.key_count ?? 0}, () => ({}));
+    _syncGot[msg.idx] = new Set();
+    _syncWant[msg.idx] = msg.key_count ?? incomingKeys.length;
+    if (Array.isArray(msg.keys)) incomingKeys.forEach((_, i) => _syncGot[msg.idx].add(i));
     _syncLayers[msg.idx] = {
       name: msg.name || def.name,
       keys: incomingKeys.length ? incomingKeys.map(k => ({ ...defKey, ...k })) : def.keys,
@@ -1609,18 +1668,21 @@ function handleIncoming(line) {
     customLayers = Array.from(_syncLayers, (l, i) => l || customLayers[i] || mkDefaultLayer(`Layer ${i+1}`));  // Array.from: map() skips gaps
     renderSidebar();
 
-  } else if (msg.type === 'state_done') {
-    // Final commit — all layers arrived
-    if (_syncLayers) {
-      customLayers = Array.from(_syncLayers, (l, i) => l || mkDefaultLayer(`Layer ${i+1}`));
-      _syncLayers = null;
+  } else if (msg.type === 'layer_key') {
+    const L = _syncLayers?.[msg.idx];
+    if (L && msg.i >= 0 && msg.i < L.keys.length) {
+      L.keys[msg.i] = { ...mkDefaultLayer('_').keys[0], ...msg.key };
+      _syncGot[msg.idx]?.add(msg.i);
     }
-    dirtyLayers.clear();
-    renderSidebar();
-    if (customLayers.length > 0 && currentMode === null) selectCustomLayer(0);
-    updateSyncPill();
-    log(`Synced — ${customLayers.length} custom layer(s)`, 'ok');
-    console.log('Sync complete. customLayers:', customLayers);
+
+  } else if (msg.type === 'layer_done') {
+    _syncAsked.delete(msg.idx);
+    if (!_syncAsked.size) syncCheck();
+
+  } else if (msg.type === 'state_done') {
+    // All layers sent: check every key arrived (re-ask for short layers), then commit
+    if (_syncLayers) syncCheck();
+    else { renderSidebar(); updateSyncPill(); }
 
   } else if (msg.type === 'ack') {
     if ('storage_writable' in msg) { deviceState.storage_writable = msg.storage_writable; updateStorageUI(); }
@@ -1628,7 +1690,7 @@ function handleIncoming(line) {
       clearPushTimer(msg.idx);
       deviceLayerCount = Math.max(deviceLayerCount, msg.idx + 1);
       if (msg.saved) {
-        log(`Layer ${msg.idx + 1} pushed & saved`, 'ok');
+        log(`Layer ${msg.idx + 1} pushed & saved${msg.mem_free > 0 ? ` · ${Math.round(msg.mem_free / 1024)} KB free` : ''}`, 'ok');
         markClean(msg.idx);
       } else {
         log(`Layer ${msg.idx + 1} is live on the keyboard but NOT saved — it will be lost when unplugged. Click "Enable saving".`, 'err');
@@ -1657,7 +1719,7 @@ function handleIncoming(line) {
 }
 
 function applyDeviceState(msg) {
-  ['mode','macro','root','scale','octave','drum_map','storage_writable','seq'].forEach(k => {
+  ['mode','macro','root','scale','octave','drum_map','storage_writable','seq','mem_free'].forEach(k => {
     if (k in msg) deviceState[k] = msg[k];
   });
   if ('custom_layer_count' in msg) deviceLayerCount = msg.custom_layer_count;
@@ -2003,7 +2065,7 @@ function compactKey(k) {
   return out;
 }
 
-const PUSH_TIMEOUT_MS = 4000;
+const PUSH_TIMEOUT_MS = 8000;
 const pushTimers = {};          // layer idx -> timer waiting for the keyboard's ack
 
 function clearPushTimer(idx) {
@@ -2018,9 +2080,14 @@ async function pushLayer(idx) {
     log(`The keyboard didn't confirm layer ${idx + 1}. Check it's connected (reconnect after a reboot) and push again.`, 'err');
     updateSyncPill();
   }, PUSH_TIMEOUT_MS);
-  await serialSend({cmd: 'push_layer', idx, layer: {name: layer.name, keys: layer.keys.map(compactKey),
-    enc1: layer.enc1, enc2: layer.enc2,
-    zones: layer.zones || [], peek: layer.peek !== false, tour: layer.tour !== false}});
+  // Key by key: the keyboard has little RAM, so no single message may be big.
+  const hdr = {name: layer.name, enc1: layer.enc1, enc2: layer.enc2,
+               zones: layer.zones || [], peek: layer.peek !== false, tour: layer.tour !== false};
+  await serialSend({cmd: 'layer_begin', idx, layer: hdr, count: layer.keys.length});
+  for (let i = 0; i < layer.keys.length; i++) {
+    await serialSend({cmd: 'layer_key', idx, i, key: compactKey(layer.keys[i])});
+  }
+  await serialSend({cmd: 'layer_end', idx});
 }
 
 async function pushAllLayers() {
