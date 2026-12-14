@@ -774,6 +774,8 @@ button:disabled { opacity: 0.35; cursor: not-allowed; transform: none; }
 .seq-row input { width:64px; background:var(--surface2); border:1px solid var(--border); color:var(--text); padding:5px 7px; border-radius:4px; font-family:var(--mono); font-size:12px; }
 .seq-row input:focus { border-color:var(--accent); outline:none; }
 .seq-hint { color:var(--muted); font-size:11px; line-height:1.5; }
+.seq-row label.seq-check { flex-direction:row; align-items:center; gap:8px; font-size:12px; }
+.seq-row label.seq-check input { width:auto; margin:0; }
 .zone-bar { display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin:0 0 10px; font-size:12px; }
 .zone-bar .zb-title { font-family:var(--mono); font-size:10px; color:var(--muted); text-transform:uppercase; letter-spacing:.06em; margin-right:2px; }
 .zone-chip { display:inline-flex; align-items:center; gap:6px; padding:3px 6px 3px 4px; border:1px solid var(--border); border-radius:999px; background:var(--surface); cursor:pointer; user-select:none; }
@@ -1280,6 +1282,12 @@ button.push-dirty:hover { background: #261d00; border-color: #f59e0b; }
       <li><b>File › Project Settings › Synchronization › MIDI</b>: turn on <b>Transmit MIDI Clock</b> and pick Voyager as the destination.</li>
       <li>The screen shows the tempo with ▶ or ‖, and the Feather's own LED blinks on the beat.</li>
     </ol>
+    <h3>4 · Record the sequencer into Logic</h3>
+    <ol>
+      <li>Record-arm the Drums, Bass and Synth tracks (each with its MIDI input set to the channel in <b>Sequencer settings</b>).</li>
+      <li>In <b>File › Project Settings › Recording</b>, turn on <b>Auto demix by channel if multitrack recording</b>.</li>
+      <li>Press Record in Logic while the sequencer plays: each part lands on its own track as regular regions.</li>
+    </ol>
     <h3>Sustain pedal</h3>
     <p>Wire a ¼″ or 3.5 mm jack: tip → pin <code>D4</code>, sleeve → <code>GND</code>. Plug the pedal in before powering up (that's when Voyager learns which way your pedal works). It sends sustain (CC64) on channel 1.</p>
     <div class="tmpl-footer"><button class="primary" onclick="closeGuide()">Got it</button></div>
@@ -1617,7 +1625,9 @@ function syncFinish(short) {
     return;
   }
   const kb = deviceState.mem_free > 0 ? ` · keyboard has ${Math.round(deviceState.mem_free / 1024)} KB free` : '';
-  log(`Synced — ${customLayers.length} custom layer(s)${kb}`, 'ok');
+  const pool = (deviceState.seq?.pool ? ` · pads ${deviceState.seq.pool[0]}/${deviceState.seq.pool[1]} notes` : '')
+             + (deviceState.seq?.hits ? ` · hits ${deviceState.seq.hits[0]}/${deviceState.seq.hits[1]}` : '');
+  log(`Synced — ${customLayers.length} custom layer(s)${kb}${pool}`, 'ok');
   console.log('Sync complete. customLayers:', customLayers);
 }
 
@@ -2752,7 +2762,10 @@ function renderSeqPanel() {
   el.innerHTML = `
     <h3>Sequencer settings</h3>
     <div class="seq-hint">Each track plays into its own Logic instrument: set each Logic track's MIDI input to the channel below.
-      On the keyboard, hold ▶/■ to record, tap it to play or stop. Tempo follows Logic when Logic is playing.</div>
+      On the keyboard, hold ▶/■ to record, tap it to play or stop. Tempo follows Logic when Logic is playing.
+      Synth has 16 sample pads: tap an empty pad, play, tap it again to finish. Then a tap plays the phrase once,
+      holding plays it while held (looping if you keep holding), and a double tap latches it as a drone (tap to stop).
+      Hold ▶/■ with Synth selected to record a session of pad hits over Drums and Bass.</div>
     <div class="seq-row">
       ${SEQ_TRACKS.map((n, i) => `<label>${n} channel<input type="number" id="seqCh${i}" min="1" max="16" value="${st.ch?.[i] ?? [10,2,3][i]}"></label>`).join('')}
       <label>Tempo (BPM, when Logic isn't playing)<input type="number" id="seqBpm" min="20" max="300" value="${st.bpm ?? 120}"></label>
@@ -2760,8 +2773,12 @@ function renderSeqPanel() {
     <div class="seq-row">
       ${SEQ_DRUM_NAMES.map((n, i) => `<label>${n}<input type="number" id="seqDrum${i}" min="0" max="127" value="${st.drums?.[i] ?? [36,38,42,46,39,45,37,49][i]}"></label>`).join('')}
     </div>
+    <div class="seq-row">
+      <label class="seq-check"><input type="checkbox" id="seqSnap" ${st.snap ? 'checked' : ''}> Snap recordings to 1/16 <span class="seq-hint">(off keeps your exact timing)</span></label>
+    </div>
     <div class="seq-row"><button class="primary" id="seqApply" ${connected ? '' : 'disabled'}>Apply to keyboard</button>
-      <span class="seq-hint">Loop lengths now: ${SEQ_TRACKS.map((n, i) => `${n} ${st.bars?.[i] ?? 1} bar${(st.bars?.[i] ?? 1) > 1 ? 's' : ''}`).join(' · ')}</span></div>`;
+      <span class="seq-hint">Loop lengths now: ${SEQ_TRACKS.slice(0, 2).map((n, i) => `${n} ${st.bars?.[i] ?? 1} bar${(st.bars?.[i] ?? 1) > 1 ? 's' : ''}`).join(' · ')}
+        · Synth session ${st.bars?.[2] ?? 1} bar${(st.bars?.[2] ?? 1) > 1 ? 's' : ''}${st.pool ? ` · pads ${st.pool[0]}/${st.pool[1]} notes` : ''}${st.hits ? ` · hits ${st.hits[0]}/${st.hits[1]}` : ''}</span></div>`;
   document.getElementById('seqApply').onclick = applySeqSettings;
 }
 
@@ -2769,8 +2786,9 @@ function applySeqSettings() {
   const ch = [0,1,2].map(i => clampInt(document.getElementById('seqCh' + i).value, 1, 16, [10,2,3][i]));
   const drums = [...Array(8).keys()].map(i => clampInt(document.getElementById('seqDrum' + i).value, 0, 127, [36,38,42,46,39,45,37,49][i]));
   const bpm = clampInt(document.getElementById('seqBpm').value, 20, 300, 120);
-  deviceState.seq = {...(deviceState.seq || {}), ch, drums, bpm};
-  serialSend({cmd:'set_seq', ch, drums, bpm});
+  const snap = !!document.getElementById('seqSnap')?.checked;
+  deviceState.seq = {...(deviceState.seq || {}), ch, drums, bpm, snap};
+  serialSend({cmd:'set_seq', ch, drums, bpm, snap});
   renderSeqPanel();
   log('Sequencer settings sent to the keyboard', 'ok');
 }
