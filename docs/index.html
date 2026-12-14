@@ -773,6 +773,8 @@ button:disabled { opacity: 0.35; cursor: not-allowed; transform: none; }
 .seq-row label { display:flex; flex-direction:column; gap:4px; font-size:10px; color:var(--muted); }
 .seq-row input { width:64px; background:var(--surface2); border:1px solid var(--border); color:var(--text); padding:5px 7px; border-radius:4px; font-family:var(--mono); font-size:12px; }
 .seq-row input:focus { border-color:var(--accent); outline:none; }
+.seq-row select { min-width:72px; background:var(--surface2); border:1px solid var(--border); color:var(--text); padding:5px 7px; border-radius:4px; font-family:var(--mono); font-size:12px; }
+.seq-row select:focus { border-color:var(--accent); outline:none; }
 .seq-hint { color:var(--muted); font-size:11px; line-height:1.5; }
 .seq-row label.seq-check { flex-direction:row; align-items:center; gap:8px; font-size:12px; }
 .seq-row label.seq-check input { width:auto; margin:0; }
@@ -1102,6 +1104,7 @@ button.push-dirty:hover { background: #261d00; border-color: #f59e0b; }
           Read-only — reflects current keyboard state
         </div>
         <div class="seq-panel" id="seqPanel" style="display:none;"></div>
+        <div class="seq-panel" id="perfPanel" style="display:none;"></div>
       </div>
 
       <div class="editor-panel" id="editorPanel">
@@ -1729,9 +1732,10 @@ function handleIncoming(line) {
 }
 
 function applyDeviceState(msg) {
-  ['mode','macro','root','scale','octave','drum_map','storage_writable','seq','mem_free'].forEach(k => {
+  ['mode','macro','root','scale','octave','drum_map','storage_writable','seq','mem_free','perform'].forEach(k => {
     if (k in msg) deviceState[k] = msg[k];
   });
+  if ('perform' in msg) renderPerfPanel();
   if ('custom_layer_count' in msg) deviceLayerCount = msg.custom_layer_count;
   updateStorageUI();
   if (currentMode === 'seq' && 'seq' in msg) renderSeqPanel();
@@ -2158,6 +2162,7 @@ function setMode(mode, btn) {
   const nameInput = document.getElementById('layerNameInput');
   nameInput.value = {manual:'Manual', smart:'Smart', drum:'Drum', seq:'Sequencer'}[mode] || mode;
   renderSeqPanel();
+  renderPerfPanel();
   nameInput.readOnly = true;
   document.getElementById('toolbarActions').innerHTML = `
     <div class="ro-banner">
@@ -2198,6 +2203,7 @@ function selectCustomLayer(idx) {
   zonePaint = null;
   renderZoneBar();
   renderSeqPanel();
+  renderPerfPanel();
 }
 
 // ── GRID ──
@@ -2782,6 +2788,47 @@ function renderSeqPanel() {
   document.getElementById('seqApply').onclick = applySeqSettings;
 }
 
+// ── ARP & REPEAT (Manual, Smart, Drum and Sequencer pages) ──
+const PERF_PATTERNS = [['up','Up'],['down','Down'],['updown','Up-down'],['random','Random'],['played','As played']];
+const PERF_RATES = ['1/4','1/8','1/8T','1/16','1/16T','1/32'];
+const PERF_DEFAULTS = {pattern:'up', rate:'1/16', octaves:1, latch:false, repeat:'1/16'};
+
+function renderPerfPanel() {
+  const el = document.getElementById('perfPanel');
+  if (!el) return;
+  if (!['manual','smart','drum','seq'].includes(currentMode)) { el.style.display = 'none'; return; }
+  const st = {...PERF_DEFAULTS, ...(deviceState.perform || {})};
+  const opts = (list, cur) => list.map(o => { const [v, t] = Array.isArray(o) ? o : [o, o];
+    return `<option value="${v}" ${v === cur ? 'selected' : ''}>${t}</option>`; }).join('');
+  el.style.display = 'grid';
+  el.innerHTML = `
+    <h3>Arp &amp; Repeat</h3>
+    <div class="seq-hint">Click the left knob to turn the arpeggiator on in Manual/Smart mode, or note repeat in Drum mode.
+      In the sequencer, hold a track key and click (Bass/Synth: arp, Drums: repeat). Locked to Logic's beat, or the loop.</div>
+    <div class="seq-row">
+      <label>Arp pattern<select id="perfPattern">${opts(PERF_PATTERNS, st.pattern)}</select></label>
+      <label>Arp rate<select id="perfRate">${opts(PERF_RATES, st.rate)}</select></label>
+      <label>Octaves<select id="perfOct">${opts(['1','2','3'], String(st.octaves))}</select></label>
+      <label>Repeat rate<select id="perfRepeat">${opts(PERF_RATES, st.repeat)}</select></label>
+    </div>
+    <div class="seq-row">
+      <label class="seq-check"><input type="checkbox" id="perfLatch" ${st.latch ? 'checked' : ''}> Latch <span class="seq-hint">(keeps going after you let go, until the next chord)</span></label>
+    </div>
+    <div class="seq-row"><button class="primary" id="perfApply" ${connected ? '' : 'disabled'}>Apply to keyboard</button></div>`;
+  document.getElementById('perfApply').onclick = applyPerfSettings;
+}
+
+function applyPerfSettings() {
+  const g = id => document.getElementById(id);
+  const p = {pattern: g('perfPattern').value, rate: g('perfRate').value,
+             octaves: clampInt(g('perfOct').value, 1, 3, 1), latch: !!g('perfLatch').checked,
+             repeat: g('perfRepeat').value};
+  deviceState.perform = p;
+  serialSend({cmd:'set_perform', ...p});
+  renderPerfPanel();
+  log('Arp & repeat settings sent to the keyboard', 'ok');
+}
+
 function applySeqSettings() {
   const ch = [0,1,2].map(i => clampInt(document.getElementById('seqCh' + i).value, 1, 16, [10,2,3][i]));
   const drums = [...Array(8).keys()].map(i => clampInt(document.getElementById('seqDrum' + i).value, 0, 127, [36,38,42,46,39,45,37,49][i]));
@@ -2790,6 +2837,7 @@ function applySeqSettings() {
   deviceState.seq = {...(deviceState.seq || {}), ch, drums, bpm, snap};
   serialSend({cmd:'set_seq', ch, drums, bpm, snap});
   renderSeqPanel();
+  renderPerfPanel();
   log('Sequencer settings sent to the keyboard', 'ok');
 }
 
